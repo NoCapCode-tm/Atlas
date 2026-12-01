@@ -1868,16 +1868,140 @@ mobile view cards */
 }
 
 .modal1 {
-  width: min(560px, 94vw);
-  max-height: 90vh;
+  width: min(580px, 95vw);
+  max-height: 92vh;
   overflow-y: auto;
-  background: #101219;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(180deg, rgba(19, 23, 35, 0.98) 0%, rgba(12, 15, 24, 0.99) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.22);
   border-radius: 18px;
-  padding: 28px;
+  padding: 26px 28px;
   position: relative;
   color: #f8fafc;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.78);
+}
+
+.overlay {
+  background: rgba(3, 5, 10, 0.78) !important;
+  backdrop-filter: blur(10px) !important;
+  padding: 16px !important;
+}
+
+.modalTopHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 22px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.modalTitleGroup {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.modalIconBadge {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: rgba(99, 102, 241, 0.16);
+  border: 1px solid rgba(129, 140, 248, 0.35);
+  color: #818cf8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.header1 {
+  margin-bottom: 0 !important;
+}
+
+.header1 h2 {
+  margin: 0 !important;
+  font-size: 20px !important;
+  color: #f8fafc !important;
+}
+
+.header1 p {
+  margin: 4px 0 0 !important;
+  color: #94a3b8 !important;
+  font-size: 13px !important;
+}
+
+.closeBtn {
+  position: static !important;
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: 9px !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  color: #94a3b8 !important;
+  flex-shrink: 0;
+}
+
+.closeBtn:hover {
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.12) !important;
+  transform: none !important;
+}
+
+.field input,
+.fullField input {
+  background: #0b0e17 !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  border-radius: 10px !important;
+  padding: 11px 13px !important;
+  font-size: 14px !important;
+  color: #f8fafc !important;
+}
+
+.field input:focus,
+.fullField input:focus {
+  border-color: #6d78ff !important;
+  box-shadow: 0 0 0 3px rgba(109, 120, 255, 0.18);
+}
+
+.footer {
+  margin-top: 20px !important;
+  padding-top: 16px !important;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.card,
+.card1,
+.card2,
+.card3,
+.graphleft,
+.graphright,
+.bottom {
+  border: 1px solid rgba(148, 163, 184, 0.18) !important;
+}
+
+.mobileCard {
+  border: 1px solid rgba(148, 163, 184, 0.2) !important;
+}
+
+@media (max-width: 640px) {
+  .modal1 {
+    padding: 20px 18px;
+    border-radius: 14px;
+  }
+  .row,
+  .rowBottom {
+    grid-template-columns: 1fr !important;
+    gap: 14px !important;
+  }
+  .footer {
+    flex-direction: column;
+    align-items: stretch !important;
+    gap: 12px;
+  }
+  .addBtn {
+    width: 100% !important;
+  }
 }
 
 

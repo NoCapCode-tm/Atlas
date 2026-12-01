@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Calendar,
   CheckCircle2,
+  ClipboardList,
   Clock,
   FolderKanban,
   Mail,
@@ -16,6 +17,7 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
+import AdminSelect from "./AdminSelect";
 import { useAdminData, useAdminResources } from "../context/AdminDataContext";
 import {
   apiClient,
@@ -388,17 +390,19 @@ const EmployeeDetails = () => {
           <div className={styles.heroRight}>
             <label>Account Status</label>
             <div className={styles.statusControls}>
-              <select
+              <AdminSelect
+                size="sm"
                 value={empStatus}
-                onChange={(e) => setEmpStatus(e.target.value)}
-              >
-                <option value="Onboarding">Onboarding</option>
-                <option value="Active">Active</option>
-                <option value="Active & Paid">Active &amp; Paid</option>
-                <option value="Active & Unpaid">Active &amp; Unpaid</option>
-                <option value="On Leave">On Leave</option>
-                <option value="Terminated">Terminated</option>
-              </select>
+                onChange={setEmpStatus}
+                options={[
+                  "Onboarding",
+                  "Active",
+                  "Active & Paid",
+                  "Active & Unpaid",
+                  "On Leave",
+                  "Terminated",
+                ]}
+              />
               <button
                 type="button"
                 className={styles.primaryBtn}
@@ -587,7 +591,15 @@ const EmployeeDetails = () => {
             onSubmit={handleSendMail}
           >
             <div className={styles.modalHead}>
-              <h3>Send Email to {employee.name}</h3>
+              <div className={styles.modalTitleGroup}>
+                <div className={styles.modalIconBadge}>
+                  <Mail size={18} />
+                </div>
+                <div>
+                  <h3>Send Email to {employee.name}</h3>
+                  <p className={styles.modalSub}>To: {getUserEmail(employee)}</p>
+                </div>
+              </div>
               <button
                 type="button"
                 className={styles.closeBtn}
@@ -596,7 +608,6 @@ const EmployeeDetails = () => {
                 <X size={18} />
               </button>
             </div>
-            <p className={styles.modalSub}>To: {getUserEmail(employee)}</p>
 
             <div className={styles.field}>
               <label>Subject *</label>
@@ -651,7 +662,15 @@ const EmployeeDetails = () => {
             onSubmit={handleScheduleTask}
           >
             <div className={styles.modalHead}>
-              <h3>Assign Task to {employee.name}</h3>
+              <div className={styles.modalTitleGroup}>
+                <div className={styles.modalIconBadge}>
+                  <Plus size={18} />
+                </div>
+                <div>
+                  <h3>Assign Task to {employee.name}</h3>
+                  <p className={styles.modalSub}>Create a tracked deliverable with priority and due date</p>
+                </div>
+              </div>
               <button
                 type="button"
                 className={styles.closeBtn}
@@ -675,32 +694,30 @@ const EmployeeDetails = () => {
             <div className={styles.twoColField}>
               <div className={styles.field}>
                 <label>Linked Project</label>
-                <select
+                <AdminSelect
+                  searchable
                   value={newTask.linkedproject}
-                  onChange={(e) =>
-                    setNewTask({ ...newTask, linkedproject: e.target.value })
+                  onChange={(val) =>
+                    setNewTask({ ...newTask, linkedproject: val })
                   }
-                >
-                  <option value="">Standalone Task</option>
-                  {allProjects.map((p) => (
-                    <option key={p._id} value={p._id}>
-                      {p.projectname}
-                    </option>
-                  ))}
-                </select>
+                  placeholder="Standalone Task"
+                  options={[
+                    { label: "Standalone Task", value: "" },
+                    ...allProjects.map((p) => ({
+                      label: p.projectname,
+                      value: p._id,
+                    })),
+                  ]}
+                />
               </div>
 
               <div className={styles.field}>
                 <label>Priority *</label>
-                <select
+                <AdminSelect
                   value={newTask.priority}
-                  onChange={(e) => setNewTask({ ...newTask, priority: e.target.value })}
-                >
-                  <option value="Low">Low</option>
-                  <option value="Medium">Medium</option>
-                  <option value="High">High</option>
-                  <option value="Critical">Critical</option>
-                </select>
+                  onChange={(val) => setNewTask({ ...newTask, priority: val })}
+                  options={["Low", "Medium", "High", "Critical"]}
+                />
               </div>
             </div>
 
@@ -754,7 +771,15 @@ const EmployeeDetails = () => {
         >
           <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
             <div className={styles.modalHead}>
-              <h3>{selectedTask.title}</h3>
+              <div className={styles.modalTitleGroup}>
+                <div className={styles.modalIconBadge}>
+                  <ClipboardList size={18} />
+                </div>
+                <div>
+                  <h3>{selectedTask.title}</h3>
+                  <p className={styles.modalSub}>Due {formatDateShort(selectedTask.dueAt)}</p>
+                </div>
+              </div>
               <button
                 type="button"
                 className={styles.closeBtn}
@@ -763,22 +788,17 @@ const EmployeeDetails = () => {
                 <X size={18} />
               </button>
             </div>
-            <p className={styles.modalSub}>Due {formatDateShort(selectedTask.dueAt)}</p>
             <p className={styles.taskDesc}>{selectedTask.description}</p>
 
             <div className={styles.field}>
               <label>Update Task Status</label>
-              <select
+              <AdminSelect
                 value={selectedTask.status}
-                onChange={(e) =>
-                  handleTaskStatusChange(selectedTask._id, e.target.value)
+                onChange={(val) =>
+                  handleTaskStatusChange(selectedTask._id, val)
                 }
-              >
-                <option value="Pending">Pending</option>
-                <option value="In Progress">In Progress</option>
-                <option value="In Review">In Review</option>
-                <option value="Completed">Completed</option>
-              </select>
+                options={["Pending", "In Progress", "In Review", "Completed"]}
+              />
             </div>
 
             <div className={styles.modalFooter}>

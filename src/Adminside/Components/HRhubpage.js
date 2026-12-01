@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { KpiRowSkeleton, TableSkeleton } from "./AdminSkeleton";
+import AdminSelect from "./AdminSelect";
 import { useAdminData, useAdminResources } from "../context/AdminDataContext";
 import {
   apiClient,
@@ -588,7 +589,15 @@ export default function HRhubpage() {
             onSubmit={handleSaveHRUpdate}
           >
             <div className={styles.modalHead}>
-              <h3>Manage HR &amp; Payroll: {editEmp.name}</h3>
+              <div className={styles.modalTitleGroup}>
+                <div className={styles.modalIconBadge}>
+                  <CreditCard size={18} />
+                </div>
+                <div>
+                  <h3>Manage HR &amp; Payroll: {editEmp.name}</h3>
+                  <p className={styles.modalSub}>{getUserEmail(editEmp)}</p>
+                </div>
+              </div>
               <button
                 type="button"
                 className={styles.closeBtn}
@@ -600,31 +609,29 @@ export default function HRhubpage() {
 
             <div className={styles.formField}>
               <label>Onboarding Status</label>
-              <select
+              <AdminSelect
                 value={editForm.onboardingstatus}
-                onChange={(e) =>
-                  setEditForm({ ...editForm, onboardingstatus: e.target.value })
+                onChange={(val) =>
+                  setEditForm({ ...editForm, onboardingstatus: val })
                 }
-              >
-                <option value="Incomplete">Incomplete</option>
-                <option value="In-Progress">In-Progress</option>
-                <option value="Completed">Completed</option>
-              </select>
+                options={["Incomplete", "In-Progress", "Completed"]}
+              />
             </div>
 
             <div className={styles.formField}>
               <label>Employment Status</label>
-              <select
+              <AdminSelect
                 value={editForm.status}
-                onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
-              >
-                <option value="Onboarding">Onboarding</option>
-                <option value="Active">Active</option>
-                <option value="Active & Paid">Active &amp; Paid</option>
-                <option value="Active & Unpaid">Active &amp; Unpaid</option>
-                <option value="On Leave">On Leave</option>
-                <option value="Terminated">Terminated</option>
-              </select>
+                onChange={(val) => setEditForm({ ...editForm, status: val })}
+                options={[
+                  "Onboarding",
+                  "Active",
+                  "Active & Paid",
+                  "Active & Unpaid",
+                  "On Leave",
+                  "Terminated",
+                ]}
+              />
             </div>
 
             <div className={styles.twoCol}>
@@ -640,17 +647,13 @@ export default function HRhubpage() {
 
               <div className={styles.formField}>
                 <label>Payment Status</label>
-                <select
+                <AdminSelect
                   value={editForm.paymentstatus}
-                  onChange={(e) =>
-                    setEditForm({ ...editForm, paymentstatus: e.target.value })
+                  onChange={(val) =>
+                    setEditForm({ ...editForm, paymentstatus: val })
                   }
-                >
-                  <option value="Pending">Pending</option>
-                  <option value="In Progress">In Progress</option>
-                  <option value="Paid">Paid</option>
-                  <option value="Unpaid">Unpaid</option>
-                </select>
+                  options={["Pending", "In Progress", "Paid", "Unpaid"]}
+                />
               </div>
             </div>
 

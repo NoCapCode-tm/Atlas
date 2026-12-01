@@ -5,6 +5,7 @@ import dayjs from "dayjs";
 import { Download, FileSpreadsheet, FileText, RefreshCw } from "lucide-react";
 import { InfoTooltip } from "./InfoTooltip";
 import { TableSkeleton } from "./AdminSkeleton";
+import AdminSelect from "./AdminSelect";
 import { buildFileUrl, notifyError, notifySuccess } from "../utils/apiClient";
 
 export default function Reports() {
@@ -112,19 +113,18 @@ export default function Reports() {
           <div className={styles.formGrid}>
             <div className={styles.field}>
               <label className={styles.label}>Report Dataset *</label>
-              <select
-                className={styles.control}
+              <AdminSelect
                 value={type}
-                onChange={(e) => setType(e.target.value)}
-                required
-              >
-                <option value="">Select Dataset...</option>
-                <option value="tasks">Tasks Execution Log</option>
-                <option value="metrics">Daily Metrics &amp; SLA</option>
-                <option value="performance">Employee Performance Scores</option>
-                <option value="employees">Employees Directory</option>
-                <option value="redflags">Red Flags Audit</option>
-              </select>
+                onChange={setType}
+                placeholder="Select Dataset..."
+                options={[
+                  { label: "Tasks Execution Log", value: "tasks" },
+                  { label: "Daily Metrics & SLA", value: "metrics" },
+                  { label: "Employee Performance Scores", value: "performance" },
+                  { label: "Employees Directory", value: "employees" },
+                  { label: "Red Flags Audit", value: "redflags" },
+                ]}
+              />
             </div>
 
             <div className={styles.field}>

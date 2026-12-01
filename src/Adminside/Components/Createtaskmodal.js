@@ -1,6 +1,6 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import styles from "../CSS/CreateTaskModal.module.css";
-import { X } from "lucide-react";
+import { ClipboardPlus, X } from "lucide-react";
 import { useAdminData } from "../context/AdminDataContext";
 import {
   apiClient,
@@ -8,6 +8,7 @@ import {
   notifyError,
   notifySuccess,
 } from "../utils/apiClient";
+import AdminSelect from "./AdminSelect";
 
 const Createtaskmodal = ({
   setModal,
@@ -19,8 +20,27 @@ const Createtaskmodal = ({
   const [loading, setLoading] = useState(false);
   const { upsertResourceItem } = useAdminData();
 
-  const employeeUsers = users.filter(
-    (u) => u?.designation?.name !== "Administrator"
+  const employeeOptions = useMemo(
+    () =>
+      users
+        .filter((u) => u?.designation?.name !== "Administrator")
+        .map((u) => ({
+          value: u._id,
+          label: u.name,
+          description: u.role || u?.designation?.name || "Employee",
+        })),
+    [users]
+  );
+
+  const projectOptions = useMemo(
+    () => [
+      { value: "", label: "Standalone Task" },
+      ...projects.map((p) => ({
+        value: p._id,
+        label: p.projectname,
+      })),
+    ],
+    [projects]
   );
 
   const [form, setForm] = useState({
@@ -32,12 +52,14 @@ const Createtaskmodal = ({
     dueAt: "",
   });
 
-  const handleChange = (e) =>
-    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
-
   const handleSubmit = async (e) => {
     e?.preventDefault?.();
-    if (!form.title.trim() || !form.description.trim() || !form.employeeid || !form.dueAt) {
+    if (
+      !form.title.trim() ||
+      !form.description.trim() ||
+      !form.employeeid ||
+      !form.dueAt
+    ) {
       notifyError("Title, brief description, assignee, and due date are required");
       return;
     }
@@ -75,122 +97,113 @@ const Createtaskmodal = ({
         onClick={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
       >
-        <button
-          type="button"
-          className={styles.closeBtn}
-          onClick={() => !loading && setModal(false)}
-        >
-          <X size={24} strokeWidth={2} />
-        </button>
-
-        <div className={styles.header1}>
-          <h2>Create &amp; Assign Task</h2>
-          <p>Fill in task scope, deadline, and assignee below</p>
-        </div>
-
-        <div className={styles.fullField}>
-          <label>
-            TASK NAME <span>*</span>
-          </label>
-          <input
-            type="text"
-            name="title"
-            value={form.title}
-            onChange={handleChange}
-            placeholder="e.g. Finalize billing API webhooks"
-            required
-          />
-        </div>
-
-        <div className={styles.fullField}>
-          <label>
-            TASK BRIEF <span>*</span>
-          </label>
-          <input
-            type="text"
-            name="description"
-            value={form.description}
-            onChange={handleChange}
-            placeholder="Deliverables and acceptance expectations"
-            required
-          />
-        </div>
-
-        <div className={styles.row}>
-          <div className={styles.field}>
-            <label>LINKED PROJECT</label>
-            <select
-              name="linkedproject"
-              value={form.linkedproject}
-              onChange={handleChange}
-            >
-              <option value="">Standalone Task</option>
-              {projects.map((p) => (
-                <option key={p._id} value={p._id}>
-                  {p.projectname}
-                </option>
-              ))}
-            </select>
+        <div className={styles.headerBar}>
+          <div className={styles.titleGroup}>
+            <div className={styles.iconBadge}>
+              <ClipboardPlus size={19} />
+            </div>
+            <div>
+              <h2>Create &amp; Assign Task</h2>
+              <p>Define deliverable scope, priority tier, and deadline</p>
+            </div>
           </div>
-
-          <div className={styles.field}>
-            <label>
-              PRIORITY <span>*</span>
-            </label>
-            <select
-              name="priority"
-              value={form.priority}
-              onChange={handleChange}
-            >
-              <option value="Low">Low</option>
-              <option value="Medium">Medium</option>
-              <option value="High">High</option>
-              <option value="Urgent">Urgent</option>
-            </select>
-          </div>
+          <button
+            type="button"
+            className={styles.closeBtn}
+            onClick={() => !loading && setModal(false)}
+          >
+            <X size={18} />
+          </button>
         </div>
 
-        <div className={styles.rowBottom}>
-          <div className={styles.field}>
+        <div className={styles.body}>
+          <div className={styles.fullField}>
             <label>
-              ASSIGN TO <span>*</span>
-            </label>
-            <select
-              name="employeeid"
-              value={form.employeeid}
-              onChange={handleChange}
-              required
-            >
-              <option value="">Select Employee</option>
-              {employeeUsers.map((u) => (
-                <option key={u._id} value={u._id}>
-                  {u.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className={styles.field}>
-            <label>
-              DUE DATE <span>*</span>
+              Task Title <span>*</span>
             </label>
             <input
-              type="date"
-              name="dueAt"
-              value={form.dueAt}
-              onChange={handleChange}
+              type="text"
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              placeholder="e.g. Finalize billing API webhooks"
               required
             />
+          </div>
+
+          <div className={styles.fullField}>
+            <label>
+              Task Brief <span>*</span>
+            </label>
+            <textarea
+              rows={3}
+              value={form.description}
+              onChange={(e) =>
+                setForm({ ...form, description: e.target.value })
+              }
+              placeholder="Deliverables and acceptance expectations"
+              required
+            />
+          </div>
+
+          <div className={styles.row}>
+            <AdminSelect
+              label="Linked Project"
+              searchable
+              value={form.linkedproject}
+              options={projectOptions}
+              onChange={(val) => setForm({ ...form, linkedproject: val })}
+              placeholder="Standalone Task"
+            />
+            <AdminSelect
+              label="Priority"
+              required
+              value={form.priority}
+              options={["Low", "Medium", "High", "Urgent"]}
+              onChange={(val) => setForm({ ...form, priority: val })}
+            />
+          </div>
+
+          <div className={styles.row}>
+            <AdminSelect
+              label="Assign To"
+              required
+              searchable
+              value={form.employeeid}
+              options={employeeOptions}
+              onChange={(val) => setForm({ ...form, employeeid: val })}
+              placeholder="Select Assignee"
+            />
+            <div className={styles.field}>
+              <label>
+                Due Date <span>*</span>
+              </label>
+              <input
+                type="date"
+                value={form.dueAt}
+                onChange={(e) => setForm({ ...form, dueAt: e.target.value })}
+                required
+              />
+            </div>
           </div>
         </div>
 
         <div className={styles.footer}>
-          <p>
+          <span className={styles.reqNote}>
             <span>*</span> Required fields
-          </p>
-          <button type="submit" className={styles.addBtn} disabled={loading}>
-            {loading ? "Assigning..." : "Create Task"}
-          </button>
+          </span>
+          <div className={styles.footerBtns}>
+            <button
+              type="button"
+              className={styles.cancelBtn}
+              onClick={() => !loading && setModal(false)}
+              disabled={loading}
+            >
+              Cancel
+            </button>
+            <button type="submit" className={styles.addBtn} disabled={loading}>
+              {loading ? "Assigning..." : "Create Task"}
+            </button>
+          </div>
         </div>
       </form>
     </div>

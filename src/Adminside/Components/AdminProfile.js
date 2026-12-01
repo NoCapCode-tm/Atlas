@@ -13,6 +13,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { useAdminData, useAdminResources } from "../context/AdminDataContext";
+import AdminSelect from "./AdminSelect";
 import {
   apiClient,
   extractResponsePayload,
@@ -256,14 +257,11 @@ const AdminProfile = () => {
                   </div>
                   <div className={styles.field}>
                     <label>Work Mode</label>
-                    <select
+                    <AdminSelect
                       value={form.workmode}
-                      onChange={(e) => setForm({ ...form, workmode: e.target.value })}
-                    >
-                      <option value="Onsite">Onsite</option>
-                      <option value="Remote">Remote</option>
-                      <option value="Hybrid">Hybrid</option>
-                    </select>
+                      onChange={(val) => setForm({ ...form, workmode: val })}
+                      options={["Onsite", "Remote", "Hybrid"]}
+                    />
                   </div>
                 </div>
 

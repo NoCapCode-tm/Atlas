@@ -23,29 +23,31 @@
 .controls {
   display: flex;
   gap: 12px;
-  align-items: center;
+  align-items: flex-end;
+  flex-wrap: wrap;
 }
 
 .selectWrap {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 195px;
 }
 
 .selectWrap label {
   font-size: 12px;
-  color: #666;
+  color: #94a3b8;
+  font-weight: 500;
 }
 
-.selectWrap select {
-  padding: 8px 10px;
-  border-radius: 10px;
-  border: 1px solid #A5A5A5;
-  background: #12141C;
-  min-width: 200px;
-  box-shadow: 0px 0px 5.5px 0px #00000040;
-  font-size: 14px;
-  color:white
+@media (max-width: 640px) {
+  .controls {
+    width: 100%;
+  }
+  .selectWrap {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
 }
 
 /* Chart card */
@@ -235,7 +237,7 @@
   }
 }
 
-@media (min-width: 2400px) {
+@media (min-width: 1920px) {
   .inner {
     max-width: 2240px;
   }

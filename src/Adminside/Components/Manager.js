@@ -25,6 +25,7 @@ import {
 } from "../utils/apiClient";
 import { KpiRowSkeleton, TableSkeleton } from "./AdminSkeleton";
 import ConfirmModal from "./ConfirmModal";
+import AdminSelect from "./AdminSelect";
 
 export default function Manager() {
   const navigate = useNavigate();
@@ -471,53 +472,57 @@ export default function Manager() {
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleAssignManager}
           >
-            <button
-              type="button"
-              className={styles.closeBtn}
-              onClick={() => !saving && setOverlay("")}
-            >
-              <X size={24} />
-            </button>
-
-            <div className={styles.header1}>
-              <h2>Assign Manager</h2>
-              <p>Map an employee to a reporting manager</p>
+            <div className={styles.modalTopHead}>
+              <div className={styles.modalTitleGroup}>
+                <div className={styles.modalIconBadge}>
+                  <UserRoundCog size={20} />
+                </div>
+                <div className={styles.header1}>
+                  <h2>Assign Manager</h2>
+                  <p>Map an employee to a reporting manager</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => !saving && setOverlay("")}
+              >
+                <X size={20} />
+              </button>
             </div>
 
             <div className={styles.fullField}>
               <label>
                 Select Employee <span>*</span>
               </label>
-              <select
+              <AdminSelect
+                searchable
                 value={employeeId}
-                onChange={(e) => setEmployeeId(e.target.value)}
-                required
-              >
-                <option value="">Select Employee</option>
-                {employees.map((e) => (
-                  <option key={e._id} value={e._id}>
-                    {e.name} ({e.role || e?.designation?.name || "Employee"})
-                  </option>
-                ))}
-              </select>
+                onChange={setEmployeeId}
+                placeholder="Choose an employee..."
+                options={employees.map((e) => ({
+                  label: e.name,
+                  value: e._id,
+                  description: e.role || e?.designation?.name || "Employee",
+                }))}
+              />
             </div>
 
             <div className={styles.fullField}>
               <label>
                 Select Manager <span>*</span>
               </label>
-              <select
+              <AdminSelect
+                searchable
                 value={reportingManagerId}
-                onChange={(e) => setReportingManagerId(e.target.value)}
-                required
-              >
-                <option value="">Select Manager</option>
-                {managers.map((m) => (
-                  <option key={m._id} value={m._id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setReportingManagerId}
+                placeholder="Choose reporting manager..."
+                options={managers.map((m) => ({
+                  label: m.name,
+                  value: m._id,
+                  description: m.role || getUserEmail(m),
+                }))}
+              />
             </div>
 
             <div className={styles.footer}>
@@ -536,20 +541,26 @@ export default function Manager() {
       {overlay === "managerdetails" && selectedManager && (
         <div className={styles.overlay1} onClick={() => setOverlay("")}>
           <div className={styles.modal1} onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className={styles.closeBtn}
-              onClick={() => setOverlay("")}
-            >
-              <X size={24} />
-            </button>
-
-            <div className={styles.header1}>
-              <h2>{selectedManager.name}&apos;s Team</h2>
-              <p>
-                {selectedManagerMembers.length} direct reports ·{" "}
-                {selectedManagerProjects.length} owned projects
-              </p>
+            <div className={styles.modalTopHead}>
+              <div className={styles.modalTitleGroup}>
+                <div className={styles.modalIconBadge}>
+                  <Users size={20} />
+                </div>
+                <div className={styles.header1}>
+                  <h2>{selectedManager.name}&apos;s Team</h2>
+                  <p>
+                    {selectedManagerMembers.length} direct reports ·{" "}
+                    {selectedManagerProjects.length} owned projects
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => setOverlay("")}
+              >
+                <X size={20} />
+              </button>
             </div>
 
             <div className={styles.teamInspectList}>

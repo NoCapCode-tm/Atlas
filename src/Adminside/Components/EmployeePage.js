@@ -2,11 +2,9 @@ import React, { useMemo, useState } from "react";
 import styles from "../CSS/employees.module.css";
 import {
   Search,
-  ChevronDown,
   MoreVertical,
   UserPlus,
   X,
-  ChevronUp,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -26,6 +24,7 @@ import {
 } from "../utils/apiClient";
 import { KpiRowSkeleton, TableSkeleton } from "./AdminSkeleton";
 import ConfirmModal from "./ConfirmModal";
+import AdminSelect from "./AdminSelect";
 
 const ROLE_OPTIONS = [
   "Frontend Developer",
@@ -37,39 +36,6 @@ const ROLE_OPTIONS = [
   "Manager",
   "Content Writer",
 ];
-
-function CustomDropdown({ label, options, value, onChange }) {
-  const [open, setOpen] = useState(false);
-  const selectedLabel = options.find((opt) => opt.value === value)?.label || label;
-
-  return (
-    <div className={styles.dropdownWrapper}>
-      <div
-        className={`${styles.dropdownHeader} ${open ? styles.activeDrop : ""}`}
-        onClick={() => setOpen(!open)}
-      >
-        {selectedLabel}
-        {open ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-      </div>
-      {open && (
-        <div className={styles.dropdownList}>
-          {options.map((opt, i) => (
-            <div
-              key={i}
-              className={styles.dropdownItem}
-              onClick={() => {
-                onChange(opt.value);
-                setOpen(false);
-              }}
-            >
-              {opt.label}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 function EmployeePage() {
   const navigate = useNavigate();
@@ -101,9 +67,6 @@ function EmployeePage() {
   const [roleFilter, setRoleFilter] = useState("All Roles");
   const [managerFilter, setManagerFilter] = useState("All Managers");
   const [statusFilter, setStatusFilter] = useState("All Status");
-  const [showRoleDrop, setShowRoleDrop] = useState(false);
-  const [showManagerDrop, setShowManagerDrop] = useState(false);
-  const [showStatusDrop, setShowStatusDrop] = useState(false);
   const [openMenuId, setOpenMenuId] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const perPage = 8;
@@ -381,102 +344,48 @@ function EmployeePage() {
               </div>
 
               <div className={styles.filterGroup}>
-                <div className={styles.filterDropdownWrap}>
-                  <button
-                    type="button"
-                    className={styles.filterBtn}
-                    onClick={() => {
-                      setShowRoleDrop((p) => !p);
-                      setShowManagerDrop(false);
-                      setShowStatusDrop(false);
+                <div className={styles.filterSelectItem}>
+                  <AdminSelect
+                    size="sm"
+                    value={roleFilter}
+                    onChange={(val) => {
+                      setRoleFilter(val);
+                      setCurrentPage(1);
                     }}
-                  >
-                    {roleFilter} <ChevronDown size={15} />
-                  </button>
-                  {showRoleDrop && (
-                    <div className={styles.filterMenu}>
-                      {["All Roles", ...ROLE_OPTIONS].map((r) => (
-                        <button
-                          type="button"
-                          key={r}
-                          className={roleFilter === r ? styles.filterActive : ""}
-                          onClick={() => {
-                            setRoleFilter(r);
-                            setShowRoleDrop(false);
-                            setCurrentPage(1);
-                          }}
-                        >
-                          {r}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                    options={["All Roles", ...ROLE_OPTIONS]}
+                  />
                 </div>
 
-                <div className={styles.filterDropdownWrap}>
-                  <button
-                    type="button"
-                    className={styles.filterBtn}
-                    onClick={() => {
-                      setShowManagerDrop((p) => !p);
-                      setShowRoleDrop(false);
-                      setShowStatusDrop(false);
+                <div className={styles.filterSelectItem}>
+                  <AdminSelect
+                    size="sm"
+                    searchable
+                    value={managerFilter}
+                    onChange={(val) => {
+                      setManagerFilter(val);
+                      setCurrentPage(1);
                     }}
-                  >
-                    {managerFilter} <ChevronDown size={15} />
-                  </button>
-                  {showManagerDrop && (
-                    <div className={styles.filterMenu}>
-                      {managerOptions.map((m) => (
-                        <button
-                          type="button"
-                          key={m}
-                          className={managerFilter === m ? styles.filterActive : ""}
-                          onClick={() => {
-                            setManagerFilter(m);
-                            setShowManagerDrop(false);
-                            setCurrentPage(1);
-                          }}
-                        >
-                          {m}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                    options={managerOptions}
+                  />
                 </div>
 
-                <div className={styles.filterDropdownWrap}>
-                  <button
-                    type="button"
-                    className={styles.filterBtn}
-                    onClick={() => {
-                      setShowStatusDrop((p) => !p);
-                      setShowRoleDrop(false);
-                      setShowManagerDrop(false);
+                <div className={styles.filterSelectItem}>
+                  <AdminSelect
+                    size="sm"
+                    value={statusFilter}
+                    onChange={(val) => {
+                      setStatusFilter(val);
+                      setCurrentPage(1);
                     }}
-                  >
-                    {statusFilter} <ChevronDown size={15} />
-                  </button>
-                  {showStatusDrop && (
-                    <div className={styles.filterMenu}>
-                      {["All Status", "Completed", "In-Progress", "Incomplete", "Paid", "Unpaid"].map(
-                        (s) => (
-                          <button
-                            type="button"
-                            key={s}
-                            className={statusFilter === s ? styles.filterActive : ""}
-                            onClick={() => {
-                              setStatusFilter(s);
-                              setShowStatusDrop(false);
-                              setCurrentPage(1);
-                            }}
-                          >
-                            {s}
-                          </button>
-                        )
-                      )}
-                    </div>
-                  )}
+                    options={[
+                      "All Status",
+                      "Completed",
+                      "In-Progress",
+                      "Incomplete",
+                      "Paid",
+                      "Unpaid",
+                    ]}
+                  />
                 </div>
               </div>
             </div>
@@ -746,16 +655,23 @@ function EmployeePage() {
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleAddEmployee}
           >
-            <button
-              type="button"
-              className={styles.closeBtn}
-              onClick={() => !saving && setOverlay(false)}
-            >
-              <X size={24} />
-            </button>
-            <div className={styles.header1}>
-              <h2>Add Employee</h2>
-              <p>Create an account and send onboarding instructions</p>
+            <div className={styles.modalTopHead}>
+              <div className={styles.modalTitleGroup}>
+                <div className={styles.modalIconBadge}>
+                  <UserPlus size={20} />
+                </div>
+                <div className={styles.header1}>
+                  <h2>Add Employee</h2>
+                  <p>Create an account and send onboarding instructions</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => !saving && setOverlay(false)}
+              >
+                <X size={20} />
+              </button>
             </div>
 
             <div className={styles.row}>
@@ -765,6 +681,7 @@ function EmployeePage() {
                 </label>
                 <input
                   type="text"
+                  placeholder="Enter first name"
                   value={firstName}
                   onChange={(e) => setFirstName(e.target.value)}
                   required
@@ -774,6 +691,7 @@ function EmployeePage() {
                 <label>LAST NAME</label>
                 <input
                   type="text"
+                  placeholder="Enter last name"
                   value={lastName}
                   onChange={(e) => setLastName(e.target.value)}
                 />
@@ -784,18 +702,13 @@ function EmployeePage() {
               <label>
                 ROLE <span>*</span>
               </label>
-              <select
+              <AdminSelect
+                searchable
                 value={role}
-                onChange={(e) => setRole(e.target.value)}
-                required
-              >
-                <option value="">Select Role</option>
-                {ROLE_OPTIONS.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
+                onChange={setRole}
+                placeholder="Select Role"
+                options={ROLE_OPTIONS}
+              />
             </div>
 
             <div className={styles.fullField}>
@@ -804,6 +717,7 @@ function EmployeePage() {
               </label>
               <input
                 type="email"
+                placeholder="employee@company.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -816,6 +730,7 @@ function EmployeePage() {
               </label>
               <input
                 type="password"
+                placeholder="Temporary password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
@@ -833,15 +748,12 @@ function EmployeePage() {
               </div>
               <div className={styles.field}>
                 <label>GENDER</label>
-                <select
+                <AdminSelect
                   value={gender}
-                  onChange={(e) => setGender(e.target.value)}
-                >
-                  <option value="">Select</option>
-                  <option value="Male">Male</option>
-                  <option value="Female">Female</option>
-                  <option value="Other">Other</option>
-                </select>
+                  onChange={setGender}
+                  placeholder="Select gender"
+                  options={["Male", "Female", "Other"]}
+                />
               </div>
             </div>
 
@@ -870,16 +782,23 @@ function EmployeePage() {
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleUpdate}
           >
-            <button
-              type="button"
-              className={styles.closeBtn}
-              onClick={() => !saving && setEditOverlay(false)}
-            >
-              <X size={24} />
-            </button>
-            <div className={styles.header1}>
-              <h2>Edit Employee</h2>
-              <p>Update role, designation, reporting manager, and lifecycle fields</p>
+            <div className={styles.modalTopHead}>
+              <div className={styles.modalTitleGroup}>
+                <div className={styles.modalIconBadge}>
+                  <Pencil size={18} />
+                </div>
+                <div className={styles.header1}>
+                  <h2>Edit Employee</h2>
+                  <p>Update role, designation, reporting manager, and lifecycle fields</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => !saving && setEditOverlay(false)}
+              >
+                <X size={20} />
+              </button>
             </div>
 
             <div className={styles.row}>
@@ -905,8 +824,9 @@ function EmployeePage() {
             <div className={styles.row}>
               <div className={styles.field}>
                 <label>ROLE</label>
-                <CustomDropdown
-                  label="Select Role"
+                <AdminSelect
+                  searchable
+                  placeholder="Select Role"
                   value={role}
                   options={roleOptionsFormatted}
                   onChange={setRole}
@@ -914,24 +834,21 @@ function EmployeePage() {
               </div>
               <div className={styles.field}>
                 <label>DESIGNATION</label>
-                <select
+                <AdminSelect
+                  placeholder="Select Designation"
                   value={designation}
-                  onChange={(e) => setDesignation(e.target.value)}
-                >
-                  <option value="Employee">Employee</option>
-                  <option value="Intern">Intern</option>
-                  <option value="Manager">Manager</option>
-                  <option value="HR">HR</option>
-                  <option value="Administrator">Administrator</option>
-                </select>
+                  onChange={setDesignation}
+                  options={["Employee", "Intern", "Manager", "HR", "Administrator"]}
+                />
               </div>
             </div>
 
             <div className={styles.row}>
               <div className={styles.field}>
                 <label>REPORTING MANAGER</label>
-                <CustomDropdown
-                  label="Select Manager"
+                <AdminSelect
+                  searchable
+                  placeholder="Select Manager"
                   value={manager}
                   options={managerSelectOptions}
                   onChange={setManager}
@@ -939,8 +856,8 @@ function EmployeePage() {
               </div>
               <div className={styles.field}>
                 <label>ONBOARDING STATUS</label>
-                <CustomDropdown
-                  label="Select Status"
+                <AdminSelect
+                  placeholder="Select Status"
                   value={onboardingstatus}
                   options={onboardingOptions}
                   onChange={setOnboardingstatus}
@@ -960,15 +877,12 @@ function EmployeePage() {
               </div>
               <div className={styles.field}>
                 <label>WORK MODE</label>
-                <select
+                <AdminSelect
+                  placeholder="Select Mode"
                   value={workmode}
-                  onChange={(e) => setWorkmode(e.target.value)}
-                >
-                  <option value="">Select Mode</option>
-                  <option value="Onsite">Onsite</option>
-                  <option value="Remote">Remote</option>
-                  <option value="Hybrid">Hybrid</option>
-                </select>
+                  onChange={setWorkmode}
+                  options={["Onsite", "Remote", "Hybrid"]}
+                />
               </div>
             </div>
 
@@ -983,14 +897,19 @@ function EmployeePage() {
               </div>
               <div className={styles.field}>
                 <label>ACCOUNT STATUS</label>
-                <select value={status} onChange={(e) => setStatus(e.target.value)}>
-                  <option value="Onboarding">Onboarding</option>
-                  <option value="Active">Active</option>
-                  <option value="Active & Paid">Active &amp; Paid</option>
-                  <option value="Active & Unpaid">Active &amp; Unpaid</option>
-                  <option value="On Leave">On Leave</option>
-                  <option value="Terminated">Terminated</option>
-                </select>
+                <AdminSelect
+                  placeholder="Account Status"
+                  value={status}
+                  onChange={setStatus}
+                  options={[
+                    "Onboarding",
+                    "Active",
+                    "Active & Paid",
+                    "Active & Unpaid",
+                    "On Leave",
+                    "Terminated",
+                  ]}
+                />
               </div>
             </div>
 

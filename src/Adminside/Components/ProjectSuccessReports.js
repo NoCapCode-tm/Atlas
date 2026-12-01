@@ -14,6 +14,7 @@ import {
 import { RefreshCw } from "lucide-react";
 import { InfoTooltip } from "./InfoTooltip";
 import { ChartCardSkeleton, TableSkeleton } from "./AdminSkeleton";
+import AdminSelect from "./AdminSelect";
 import { useAdminResources } from "../context/AdminDataContext";
 import { formatDateShort, safePercent } from "../utils/apiClient";
 
@@ -171,42 +172,39 @@ export default function ProjectSuccessReports() {
         <div className={styles.filters}>
           <div className={styles.control}>
             <label>Health Status</label>
-            <select
+            <AdminSelect
+              size="sm"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option>All Projects</option>
-              <option>Healthy</option>
-              <option>Warning</option>
-              <option>At Risk</option>
-            </select>
+              onChange={setStatusFilter}
+              options={["All Projects", "Healthy", "Warning", "At Risk"]}
+            />
           </div>
 
           <div className={styles.control}>
             <label>Project Manager</label>
-            <select
+            <AdminSelect
+              size="sm"
+              searchable
               value={ownerFilter}
-              onChange={(e) => setOwnerFilter(e.target.value)}
-            >
-              <option value="All Owners">All Owners</option>
-              {managers.map((u) => (
-                <option key={u._id} value={u._id}>
-                  {u.name}
-                </option>
-              ))}
-            </select>
+              onChange={setOwnerFilter}
+              options={[
+                { label: "All Owners", value: "All Owners" },
+                ...managers.map((u) => ({
+                  label: u.name,
+                  value: u._id,
+                })),
+              ]}
+            />
           </div>
 
           <div className={styles.control}>
             <label>Timeframe</label>
-            <select
+            <AdminSelect
+              size="sm"
               value={timeframe}
-              onChange={(e) => setTimeframe(e.target.value)}
-            >
-              <option>All Time</option>
-              <option>Last 30 days</option>
-              <option>Last 90 days</option>
-            </select>
+              onChange={setTimeframe}
+              options={["All Time", "Last 30 days", "Last 90 days"]}
+            />
           </div>
         </div>
 

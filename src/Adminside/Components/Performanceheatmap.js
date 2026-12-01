@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from "react";
 import styles from "../CSS/Performanceheatmap.module.css";
 import { InfoTooltip } from "./InfoTooltip";
-import { ChevronDown, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { ChartCardSkeleton, KpiRowSkeleton } from "./AdminSkeleton";
+import AdminSelect from "./AdminSelect";
 import { useAdminResources } from "../context/AdminDataContext";
-import { getInitials } from "../utils/apiClient";
+import { buildFileUrl, getInitials } from "../utils/apiClient";
 
 const PerformanceHeatmap = () => {
   const [selectedEmp, setSelectedEmp] = useState("");
@@ -103,10 +104,13 @@ const PerformanceHeatmap = () => {
           <>
             <div className={styles.wrapper}>
               <div className={styles.filters}>
-                <div className={styles.selectWrapper}>
-                  <div className={styles.leftIcon}>
+                <div className={styles.employeeFilterBar}>
+                  <div className={styles.leftAvatarBadge}>
                     {selectedEmpObj?.profilepicture ? (
-                      <img src={selectedEmpObj.profilepicture} alt={selectedEmpObj.name} />
+                      <img
+                        src={buildFileUrl(selectedEmpObj.profilepicture)}
+                        alt={selectedEmpObj.name}
+                      />
                     ) : (
                       <span className={styles.initialsDot}>
                         {selectedEmpObj ? getInitials(selectedEmpObj.name) : "All"}
@@ -114,20 +118,23 @@ const PerformanceHeatmap = () => {
                     )}
                   </div>
 
-                  <select
-                    value={selectedEmp}
-                    onChange={(e) => setSelectedEmp(e.target.value)}
-                    className={styles.select}
-                  >
-                    <option value="">All Employees</option>
-                    {employees.map((emp) => (
-                      <option key={emp._id} value={emp._id}>
-                        {emp.name}
-                      </option>
-                    ))}
-                  </select>
-
-                  <ChevronDown size={18} className={styles.arrow} />
+                  <div className={styles.heatmapSelectWrap}>
+                    <AdminSelect
+                      size="sm"
+                      searchable
+                      value={selectedEmp}
+                      onChange={setSelectedEmp}
+                      placeholder="All Employees"
+                      options={[
+                        { label: "All Employees", value: "" },
+                        ...employees.map((emp) => ({
+                          label: emp.name,
+                          value: emp._id,
+                          description: emp.role || emp?.designation?.name || "Member",
+                        })),
+                      ]}
+                    />
+                  </div>
                 </div>
 
                 <div className={styles.legendRow}>

@@ -6,6 +6,7 @@ import {
   Eye,
   Plus,
   RefreshCw,
+  UserPlus,
   X,
 } from "lucide-react";
 import {
@@ -18,6 +19,7 @@ import {
 } from "recharts";
 import { useNavigate } from "react-router-dom";
 import { InfoTooltip } from "./InfoTooltip";
+import AdminSelect from "./AdminSelect";
 import { useAdminData, useAdminResources } from "../context/AdminDataContext";
 import {
   apiClient,
@@ -903,17 +905,23 @@ function Admindashboard() {
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleAddEmployee}
           >
-            <button
-              type="button"
-              className={styles.closeBtn}
-              onClick={() => !saving && setOverlay(false)}
-            >
-              <X size={22} />
-            </button>
-
-            <div className={styles.header1}>
-              <h2>Add Employee</h2>
-              <p>Create an account and send onboarding instructions</p>
+            <div className={styles.modalTopHead}>
+              <div className={styles.modalTitleGroup}>
+                <div className={styles.modalIconBadge}>
+                  <UserPlus size={20} />
+                </div>
+                <div className={styles.header1}>
+                  <h2>Add Employee</h2>
+                  <p>Create an account and send onboarding instructions</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => !saving && setOverlay(false)}
+              >
+                <X size={20} />
+              </button>
             </div>
 
             <div className={styles.row}>
@@ -923,6 +931,7 @@ function Admindashboard() {
                 </label>
                 <input
                   type="text"
+                  placeholder="Enter first name"
                   value={firstName}
                   onChange={(e) => setFirstName(e.target.value)}
                   required
@@ -932,6 +941,7 @@ function Admindashboard() {
                 <label>LAST NAME</label>
                 <input
                   type="text"
+                  placeholder="Enter last name"
                   value={lastName}
                   onChange={(e) => setLastName(e.target.value)}
                 />
@@ -942,18 +952,13 @@ function Admindashboard() {
               <label>
                 ROLE <span>*</span>
               </label>
-              <select
+              <AdminSelect
                 value={role}
-                onChange={(e) => setRole(e.target.value)}
-                required
-              >
-                <option value="">Select Role</option>
-                {ROLE_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
+                onChange={setRole}
+                placeholder="Select Role"
+                searchable
+                options={ROLE_OPTIONS}
+              />
             </div>
 
             <div className={styles.fullField}>
@@ -962,6 +967,7 @@ function Admindashboard() {
               </label>
               <input
                 type="email"
+                placeholder="employee@company.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -974,6 +980,7 @@ function Admindashboard() {
               </label>
               <input
                 type="password"
+                placeholder="Set temporary login password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
@@ -991,15 +998,12 @@ function Admindashboard() {
               </div>
               <div className={styles.field}>
                 <label>GENDER</label>
-                <select
+                <AdminSelect
                   value={gender}
-                  onChange={(e) => setGender(e.target.value)}
-                >
-                  <option value="">Select</option>
-                  <option value="Male">Male</option>
-                  <option value="Female">Female</option>
-                  <option value="Other">Other</option>
-                </select>
+                  onChange={setGender}
+                  placeholder="Select gender"
+                  options={["Male", "Female", "Other"]}
+                />
               </div>
             </div>
 

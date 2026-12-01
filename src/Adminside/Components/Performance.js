@@ -11,6 +11,7 @@ import {
   Search,
 } from "lucide-react";
 import { KpiRowSkeleton, CardGridSkeleton } from "./AdminSkeleton";
+import AdminSelect from "./AdminSelect";
 import { useAdminResources } from "../context/AdminDataContext";
 import { getInitials, safePercent } from "../utils/apiClient";
 
@@ -212,26 +213,32 @@ export default function PerformanceSection() {
               </div>
 
               <div className={styles.selectsDark}>
-                <select
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
-                >
-                  {departments.map((d) => (
-                    <option key={d} value={d}>
-                      {d === "All" ? "All Departments" : d}
-                    </option>
-                  ))}
-                </select>
+                <div className={styles.selectItem}>
+                  <AdminSelect
+                    size="sm"
+                    searchable={departments.length > 6}
+                    value={department}
+                    onChange={setDepartment}
+                    options={departments.map((d) => ({
+                      label: d === "All" ? "All Departments" : d,
+                      value: d,
+                    }))}
+                  />
+                </div>
 
-                <select
-                  value={scoreRange}
-                  onChange={(e) => setScoreRange(e.target.value)}
-                >
-                  <option value="All">All Scores</option>
-                  <option value="above70">High (70%+)</option>
-                  <option value="40to70">Moderate (40%–69%)</option>
-                  <option value="below40">Needs Attention (&lt;40%)</option>
-                </select>
+                <div className={styles.selectItem}>
+                  <AdminSelect
+                    size="sm"
+                    value={scoreRange}
+                    onChange={setScoreRange}
+                    options={[
+                      { label: "All Scores", value: "All" },
+                      { label: "High (70%+)", value: "above70" },
+                      { label: "Moderate (40%–69%)", value: "40to70" },
+                      { label: "Needs Attention (<40%)", value: "below40" },
+                    ]}
+                  />
+                </div>
               </div>
             </div>
 

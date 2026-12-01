@@ -12,6 +12,7 @@ import {
 import { RefreshCw } from "lucide-react";
 import { InfoTooltip } from "./InfoTooltip";
 import { ChartCardSkeleton, KpiRowSkeleton } from "./AdminSkeleton";
+import AdminSelect from "./AdminSelect";
 import { useAdminResources } from "../context/AdminDataContext";
 import { safePercent } from "../utils/apiClient";
 
@@ -163,30 +164,35 @@ export default function DailyReport() {
           <div className={styles.controls}>
             <div className={styles.selectWrap}>
               <label>Employee</label>
-              <select
+              <AdminSelect
+                size="sm"
+                searchable
                 value={selectedUser}
-                onChange={(e) => setSelectedUser(e.target.value)}
-              >
-                <option value="all">Company Average</option>
-                {nonAdminUsers.map((u) => (
-                  <option key={u._id} value={u._id}>
-                    {u.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedUser}
+                options={[
+                  { label: "Company Average", value: "all" },
+                  ...nonAdminUsers.map((u) => ({
+                    label: u.name,
+                    value: u._id,
+                    description: u.role || u?.designation?.name || "Member",
+                  })),
+                ]}
+              />
             </div>
 
             <div className={styles.selectWrap}>
               <label>Window</label>
-              <select
+              <AdminSelect
+                size="sm"
                 value={rangeDays}
-                onChange={(e) => setRangeDays(Number(e.target.value))}
-              >
-                <option value={7}>Last 7 Days</option>
-                <option value={14}>Last 14 Days</option>
-                <option value={30}>Last 30 Days</option>
-                <option value={90}>Last 90 Days</option>
-              </select>
+                onChange={(val) => setRangeDays(Number(val))}
+                options={[
+                  { label: "Last 7 Days", value: 7 },
+                  { label: "Last 14 Days", value: 14 },
+                  { label: "Last 30 Days", value: 30 },
+                  { label: "Last 90 Days", value: 90 },
+                ]}
+              />
             </div>
 
             <button

@@ -15,6 +15,7 @@ import { RefreshCw } from "lucide-react";
 import styles from "../CSS/SLAComplianceDashboard.module.css";
 import { InfoTooltip } from "./InfoTooltip";
 import { ChartCardSkeleton, KpiRowSkeleton, TableSkeleton } from "./AdminSkeleton";
+import AdminSelect from "./AdminSelect";
 import { useAdminResources } from "../context/AdminDataContext";
 import { formatDateShort } from "../utils/apiClient";
 
@@ -167,34 +168,36 @@ export default function SLAComplianceDashboard() {
             <div className={styles.filterRow}>
               <div className={styles.filterGroup}>
                 <span className={styles.filterLabel}>SLA Tier</span>
-                <select
-                  className={styles.dropdown}
-                  value={selectedSLAType}
-                  onChange={(e) => setSelectedSLAType(e.target.value)}
-                >
-                  <option value="All">All Tiers</option>
-                  {SLA_TYPES.map((t) => (
-                    <option key={t.key} value={t.key}>
-                      {t.key}
-                    </option>
-                  ))}
-                </select>
+                <div className={styles.filterSelectBox}>
+                  <AdminSelect
+                    size="sm"
+                    value={selectedSLAType}
+                    onChange={setSelectedSLAType}
+                    options={[
+                      { label: "All Tiers", value: "All" },
+                      ...SLA_TYPES.map((t) => ({ label: t.key, value: t.key })),
+                    ]}
+                  />
+                </div>
               </div>
 
               <div className={styles.filterGroup}>
                 <span className={styles.filterLabel}>Project Scope</span>
-                <select
-                  className={styles.dropdown}
-                  value={selectedProject}
-                  onChange={(e) => setSelectedProject(e.target.value)}
-                >
-                  <option value="All">All Projects</option>
-                  {projects.map((p) => (
-                    <option key={p._id} value={p._id}>
-                      {p.projectname}
-                    </option>
-                  ))}
-                </select>
+                <div className={styles.filterSelectBox}>
+                  <AdminSelect
+                    size="sm"
+                    searchable
+                    value={selectedProject}
+                    onChange={setSelectedProject}
+                    options={[
+                      { label: "All Projects", value: "All" },
+                      ...projects.map((p) => ({
+                        label: p.projectname,
+                        value: p._id,
+                      })),
+                    ]}
+                  />
+                </div>
               </div>
             </div>
 

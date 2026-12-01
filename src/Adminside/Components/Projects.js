@@ -9,6 +9,8 @@ import {
   Users,
   Search,
   RefreshCw,
+  FolderPlus,
+  Calendar,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAdminData, useAdminResources } from "../context/AdminDataContext";
@@ -20,6 +22,7 @@ import {
   notifySuccess,
 } from "../utils/apiClient";
 import { CardGridSkeleton, KpiRowSkeleton } from "./AdminSkeleton";
+import AdminSelect from "./AdminSelect";
 
 const parseDate = (v) => {
   if (!v) return null;
@@ -76,6 +79,26 @@ const Projects = () => {
           e?.designation?.name === "Manager" ||
           e?.designation?.name === "Administrator"
       ),
+    [employees]
+  );
+
+  const managerOptions = useMemo(
+    () =>
+      managers.map((m) => ({
+        value: m._id,
+        label: m.name,
+        description: m.role || m?.designation?.name || "Manager",
+      })),
+    [managers]
+  );
+
+  const employeeOptions = useMemo(
+    () =>
+      employees.map((e) => ({
+        value: e._id,
+        label: e.name,
+        description: e.role || e?.designation?.name || "Employee",
+      })),
     [employees]
   );
 
@@ -180,11 +203,8 @@ const Projects = () => {
     const s = parseDate(p.timeline?.startDate);
     const e = parseDate(p.timeline?.endDate);
     if (!s || !e) return "Timeline unset";
-    const opt = { month: "short", day: "numeric" };
-    return `${s.toLocaleDateString(undefined, opt)} – ${e.toLocaleDateString(
-      undefined,
-      opt
-    )}`;
+    const opt = { month: "short", day: "numeric", year: "numeric" };
+    return `${s.toLocaleDateString(undefined, opt)} – ${e.toLocaleDateString(undefined, opt)}`;
   };
 
   const resetModalForm = () => {
@@ -266,7 +286,7 @@ const Projects = () => {
           <div>
             <h1 className={styles.pageTitle}>Projects</h1>
             <span className={styles.subtext}>
-              Track initiatives, sprint progress, project risks, and team allocation
+              Track initiatives, sprint progress, project risks, and team ownership
             </span>
           </div>
 
@@ -363,66 +383,77 @@ const Projects = () => {
                   return (
                     <div
                       key={p._id}
-                      className={styles.card}
+                      className={styles.projectCard}
                       onClick={() => navigate(`/projects/${p._id}`)}
                     >
-                      <div className={styles.cardHeader}>
-                        <div>
-                          <h3 className={styles.projectTitle}>{p.projectname}</h3>
-                          <span className={styles.dateRange}>{formatRange(p)}</span>
+                      <div>
+                        <div className={styles.cardHeader}>
+                          <div className={styles.cardTitleBlock}>
+                            <h3 className={styles.projectTitle}>{p.projectname}</h3>
+                            <span className={styles.dateRange}>
+                              <Calendar size={12} /> {formatRange(p)}
+                            </span>
+                          </div>
+                          <span className={styles.statusChip}>{statusLabel}</span>
                         </div>
-                        <span className={styles.statusChip}>{statusLabel}</span>
+
+                        <p className={styles.description}>{p.description}</p>
                       </div>
 
-                      <p className={styles.description}>{p.description}</p>
-
-                      <div className={styles.managerLine}>
-                        Lead: <strong>{mgr?.name || "Unassigned"}</strong> · Risks:{" "}
-                        <strong>{p.risks?.length || 0}</strong>
-                      </div>
-
-                      <div className={styles.teamStack}>
-                        {members.slice(0, 4).map((member, i) => {
-                          const userId = member?.userId ?? member;
-                          const u = employees.find(
-                            (emp) => String(emp._id) === String(userId)
-                          );
-                          return u?.profilepicture ? (
-                            <img
-                              key={i}
-                              src={u.profilepicture}
-                              alt={u.name}
-                              className={styles.avatarImg}
-                              style={{ marginLeft: i > 0 ? -10 : 0 }}
-                            />
-                          ) : (
-                            <div
-                              key={i}
-                              className={styles.avatarFallback}
-                              style={{ marginLeft: i > 0 ? -10 : 0 }}
-                              title={u?.name || "Member"}
-                            >
-                              {getInitials(u?.name || "M")}
-                            </div>
-                          );
-                        })}
-                        {members.length > 4 && (
-                          <span className={styles.extraCount}>
-                            +{members.length - 4} more
+                      <div>
+                        <div className={styles.managerLine}>
+                          <span>
+                            Lead: <strong>{mgr?.name || "Unassigned"}</strong>
                           </span>
-                        )}
-                      </div>
-
-                      <div className={styles.cardFooter}>
-                        <div className={styles.progressHeaderRow}>
-                          <span className={styles.progressLabel}>Completion</span>
-                          <span className={styles.progressText}>{percent}%</span>
+                          <span>
+                            Risks: <strong>{p.risks?.length || 0}</strong>
+                          </span>
                         </div>
-                        <div className={styles.progressTrack}>
-                          <div
-                            className={styles.progressFill}
-                            style={{ width: `${percent}%` }}
-                          />
+
+                        <div className={styles.teamStack}>
+                          {members.slice(0, 5).map((member, i) => {
+                            const userId = member?.userId ?? member;
+                            const u = employees.find(
+                              (emp) => String(emp._id) === String(userId)
+                            );
+                            return u?.profilepicture ? (
+                              <img
+                                key={i}
+                                src={u.profilepicture}
+                                alt={u.name}
+                                title={u.name}
+                                className={styles.avatarImg}
+                                style={{ marginLeft: i > 0 ? -10 : 0 }}
+                              />
+                            ) : (
+                              <div
+                                key={i}
+                                className={styles.avatarFallback}
+                                style={{ marginLeft: i > 0 ? -10 : 0 }}
+                                title={u?.name || "Member"}
+                              >
+                                {getInitials(u?.name || "M")}
+                              </div>
+                            );
+                          })}
+                          {members.length > 5 && (
+                            <span className={styles.extraCount}>
+                              +{members.length - 5}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className={styles.cardFooter}>
+                          <div className={styles.progressHeaderRow}>
+                            <span className={styles.progressLabel}>Completion</span>
+                            <span className={styles.progressText}>{percent}%</span>
+                          </div>
+                          <div className={styles.progressTrack}>
+                            <div
+                              className={styles.progressFill}
+                              style={{ width: `${percent}%` }}
+                            />
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -434,7 +465,7 @@ const Projects = () => {
         )}
       </div>
 
-      {/* CREATE PROJECT MODAL */}
+      {/* CREATE PROJECT OVERLAY */}
       {showModal && (
         <div
           className={styles.overlay}
@@ -443,189 +474,216 @@ const Projects = () => {
           aria-modal="true"
         >
           <div className={styles.modalWrap} onClick={(e) => e.stopPropagation()}>
-            <div className={styles.left}>
-              <div className={styles.modalTopHead}>
-                <h3 className={styles.formTitle}>Create New Project</h3>
-                <button
-                  type="button"
-                  className={styles.modalCloseBtn}
-                  onClick={() => !saving && setShowModal(false)}
-                >
-                  <X size={18} />
-                </button>
+            <div className={styles.modalHeaderBar}>
+              <div className={styles.modalTitleGroup}>
+                <div className={styles.modalIconBadge}>
+                  <FolderPlus size={19} />
+                </div>
+                <div>
+                  <h3 className={styles.formTitle}>Create New Project</h3>
+                  <p className={styles.modalSubTitle}>
+                    Define timeline, project manager, and assemble your execution squad
+                  </p>
+                </div>
               </div>
-
-              <label className={styles.label}>Project Name *</label>
-              <input
-                className={styles.input}
-                value={projectName}
-                onChange={(e) => setProjectName(e.target.value)}
-                placeholder="e.g. Atlas Q4 Platform Upgrade"
-              />
-
-              <label className={styles.label}>Project Manager *</label>
-              <select
-                className={styles.input}
-                value={managerId}
-                onChange={(e) => setManagerId(e.target.value)}
+              <button
+                type="button"
+                className={styles.modalCloseBtn}
+                onClick={() => !saving && setShowModal(false)}
+                aria-label="Close modal"
               >
-                <option value="">Select Project Manager</option>
-                {managers.map((m) => (
-                  <option key={m._id} value={m._id}>
-                    {m.name} ({m?.designation?.name || "Manager"})
-                  </option>
-                ))}
-              </select>
+                <X size={18} />
+              </button>
+            </div>
 
-              <div className={styles.row}>
-                <div className={styles.col}>
-                  <label className={styles.label}>Start Date *</label>
+            <div className={styles.modalColumns}>
+              <div className={styles.left}>
+                <div className={styles.fieldGroup}>
+                  <label className={styles.label}>Project Name *</label>
                   <input
-                    type="date"
                     className={styles.input}
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
+                    value={projectName}
+                    onChange={(e) => setProjectName(e.target.value)}
+                    placeholder="e.g. Atlas Q4 Platform Upgrade"
                   />
                 </div>
-                <div className={styles.col}>
-                  <label className={styles.label}>End Date *</label>
-                  <input
-                    type="date"
-                    className={styles.input}
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
+
+                <div className={styles.fieldGroup}>
+                  <AdminSelect
+                    label="Project Manager"
+                    required
+                    searchable
+                    placeholder="Select Project Manager"
+                    value={managerId}
+                    options={managerOptions}
+                    onChange={setManagerId}
                   />
                 </div>
+
+                <div className={styles.row}>
+                  <div className={styles.fieldGroup}>
+                    <label className={styles.label}>Start Date *</label>
+                    <input
+                      type="date"
+                      className={styles.input}
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                    />
+                  </div>
+                  <div className={styles.fieldGroup}>
+                    <label className={styles.label}>End Date *</label>
+                    <input
+                      type="date"
+                      className={styles.input}
+                      value={endDate}
+                      onChange={(e) => setEndDate(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className={styles.fieldGroup}>
+                  <label className={styles.label}>Assign Team Member &amp; Role *</label>
+                  <div className={styles.pairRow}>
+                    <AdminSelect
+                      searchable
+                      placeholder="Select Member"
+                      value={selectedMember}
+                      options={employeeOptions}
+                      onChange={setSelectedMember}
+                    />
+                    <AdminSelect
+                      placeholder="Select Role"
+                      value={selectedRole}
+                      options={ROLE_TAGS}
+                      onChange={setSelectedRole}
+                    />
+                    <button
+                      type="button"
+                      className={styles.pairAddBtn}
+                      onClick={addPair}
+                      disabled={!selectedMember || !selectedRole}
+                    >
+                      Add
+                    </button>
+                  </div>
+                </div>
+
+                <div className={styles.fieldGroup}>
+                  <label className={styles.label}>Description *</label>
+                  <textarea
+                    rows={3}
+                    className={styles.textarea}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Scope, key milestones, and expected outcomes..."
+                  />
+                </div>
+
+                {team.length > 0 && (
+                  <div className={styles.selectedWrap}>
+                    {team.map((t) => {
+                      const emp = employees.find(
+                        (e) => String(e._id) === String(t.userId)
+                      );
+                      return (
+                        <div key={t.userId} className={styles.chip}>
+                          {emp?.profilepicture ? (
+                            <img
+                              src={emp.profilepicture}
+                              alt={emp.name}
+                              className={styles.chipAvatarImg}
+                            />
+                          ) : (
+                            <div className={styles.chipAvatarFallback}>
+                              {getInitials(emp?.name)}
+                            </div>
+                          )}
+                          <div className={styles.chipText}>
+                            <div className={styles.chipName}>{emp?.name || "Member"}</div>
+                            <div className={styles.chipRole}>{t.role}</div>
+                          </div>
+                          <button
+                            type="button"
+                            className={styles.chipRemove}
+                            onClick={() => removePair(t.userId)}
+                            aria-label="Remove member"
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
-              <label className={styles.label}>Assign Team Member &amp; Role *</label>
-              <div className={styles.pairRow}>
-                <select
-                  className={styles.input}
-                  value={selectedMember}
-                  onChange={(e) => setSelectedMember(e.target.value)}
-                >
-                  <option value="">Select Employee</option>
-                  {employees.map((emp) => (
-                    <option key={emp._id} value={emp._id}>
-                      {emp.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  className={styles.input}
-                  value={selectedRole}
-                  onChange={(e) => setSelectedRole(e.target.value)}
-                >
-                  <option value="">Select Role</option>
-                  {ROLE_TAGS.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className={styles.pairAddBtn}
-                  onClick={addPair}
-                  disabled={!selectedMember || !selectedRole}
-                >
-                  Add
-                </button>
-              </div>
-
-              <label className={styles.label}>Description *</label>
-              <textarea
-                className={styles.textarea}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Scope, key milestones, and expected outcomes..."
-              />
-
-              {team.length > 0 && (
-                <div className={styles.selectedWrap}>
-                  {team.map((t) => {
-                    const emp = employees.find(
-                      (e) => String(e._id) === String(t.userId)
+              <div className={styles.right}>
+                <h4 className={styles.dirTitle}>Quick Directory ({filteredDirectory.length})</h4>
+                <div className={styles.dirSearchWrap}>
+                  <Search size={15} />
+                  <input
+                    className={styles.dirSearchInput}
+                    placeholder="Filter team members..."
+                    value={memberSearch}
+                    onChange={(e) => setMemberSearch(e.target.value)}
+                  />
+                </div>
+                <div className={styles.employeesList}>
+                  {filteredDirectory.map((emp) => {
+                    const alreadyIn = team.some(
+                      (t) => String(t.userId) === String(emp._id)
                     );
                     return (
-                      <div key={t.userId} className={styles.chip}>
-                        <div className={styles.chipAvatarFallback}>
-                          {getInitials(emp?.name)}
+                      <div
+                        key={emp._id}
+                        className={`${styles.empCard} ${
+                          alreadyIn ? styles.disabled : ""
+                        }`}
+                        onClick={() => {
+                          if (!alreadyIn) setSelectedMember(emp._id);
+                        }}
+                      >
+                        {emp.profilepicture ? (
+                          <img
+                            src={emp.profilepicture}
+                            alt={emp.name}
+                            className={styles.empAvatarImg}
+                          />
+                        ) : (
+                          <div className={styles.empAvatarFallback}>
+                            {getInitials(emp.name)}
+                          </div>
+                        )}
+                        <div className={styles.empInfo}>
+                          <div className={styles.empName}>{emp.name}</div>
+                          <div className={styles.empRoleSmall}>
+                            {emp.role || emp?.designation?.name || "Employee"}
+                          </div>
                         </div>
-                        <div className={styles.chipText}>
-                          <div className={styles.chipName}>{emp?.name || "Member"}</div>
-                          <div className={styles.chipRole}>{t.role}</div>
-                        </div>
-                        <button
-                          type="button"
-                          className={styles.chipRemove}
-                          onClick={() => removePair(t.userId)}
-                        >
-                          <X size={14} />
-                        </button>
                       </div>
                     );
                   })}
                 </div>
-              )}
-
-              <div className={styles.formFooter}>
-                <button
-                  type="button"
-                  className={styles.cancelBtn}
-                  onClick={() => !saving && setShowModal(false)}
-                  disabled={saving}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className={styles.createBtn}
-                  onClick={handleCreateProject}
-                  disabled={saving}
-                >
-                  {saving ? "Creating..." : "Create Project"}
-                </button>
               </div>
             </div>
 
-            <div className={styles.right}>
-              <h4 className={styles.dirTitle}>Quick Directory Pick</h4>
-              <input
-                className={styles.search}
-                placeholder="Filter employees..."
-                value={memberSearch}
-                onChange={(e) => setMemberSearch(e.target.value)}
-              />
-              <div className={styles.employeesList}>
-                {filteredDirectory.map((emp) => {
-                  const alreadyIn = team.some(
-                    (t) => String(t.userId) === String(emp._id)
-                  );
-                  return (
-                    <div
-                      key={emp._id}
-                      className={`${styles.empCard} ${
-                        alreadyIn ? styles.disabled : ""
-                      }`}
-                      onClick={() => {
-                        if (!alreadyIn) setSelectedMember(emp._id);
-                      }}
-                    >
-                      <div className={styles.empAvatarFallback}>
-                        {getInitials(emp.name)}
-                      </div>
-                      <div className={styles.empInfo}>
-                        <div className={styles.empName}>{emp.name}</div>
-                        <div className={styles.empRoleSmall}>
-                          {emp.role || emp?.designation?.name || "Employee"}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+            <div className={styles.formFooter}>
+              <button
+                type="button"
+                className={styles.cancelBtn}
+                onClick={() => !saving && setShowModal(false)}
+                disabled={saving}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={styles.createBtn}
+                onClick={handleCreateProject}
+                disabled={saving}
+              >
+                {saving ? "Creating..." : "Create Project"}
+              </button>
             </div>
           </div>
         </div>

@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from "react";
 import styles from "../CSS/BulkAssignModal.module.css";
-import { X } from "lucide-react";
+import { Users, X } from "lucide-react";
 import { useAdminData, useAdminResources } from "../context/AdminDataContext";
+import AdminSelect from "./AdminSelect";
 import {
   apiClient,
   extractResponsePayload,
@@ -100,51 +101,53 @@ const BulkAssignModal = ({ setModal, roles = [] }) => {
     >
       <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
         <div className={styles.header}>
-          <h2>Bulk Role Assignment</h2>
+          <div className={styles.titleGroup}>
+            <div className={styles.iconBadge}>
+              <Users size={19} />
+            </div>
+            <div>
+              <h2>Bulk Role Assignment</h2>
+              <p className={styles.subtitle}>
+                Select a target role and check employees to update in a single operation
+              </p>
+            </div>
+          </div>
           <button
             type="button"
             className={styles.closeBtn}
             onClick={() => !saving && setModal(false)}
           >
-            <X size={20} />
+            <X size={18} />
           </button>
         </div>
 
-        <p className={styles.subtitle}>
-          Select a target role and check employees to update in a single operation
-        </p>
-
         <div className={styles.topGrid}>
-          <div>
+          <div className={styles.selectField}>
             <label>Select Target Role *</label>
-            <select
-              className={styles.dropdown}
+            <AdminSelect
+              searchable
               value={selectedRole}
-              onChange={(e) => setSelectedRole(e.target.value)}
-            >
-              <option value="">Choose Role...</option>
-              {roles.map((r) => (
-                <option key={r._id} value={r._id}>
-                  {r.rolename}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedRole}
+              placeholder="Choose Role..."
+              options={roles.map((r) => ({
+                label: r.rolename,
+                value: r._id,
+              }))}
+            />
           </div>
 
-          <div>
+          <div className={styles.selectField}>
             <label>Filter by Department / Role</label>
-            <select
-              className={styles.dropdown}
+            <AdminSelect
+              searchable
               value={filterDept}
-              onChange={(e) => setFilterDept(e.target.value)}
-            >
-              <option value="">All Members</option>
-              {uniqueFilters.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
+              onChange={setFilterDept}
+              placeholder="All Members"
+              options={[
+                { label: "All Members", value: "" },
+                ...uniqueFilters.map((d) => ({ label: d, value: d })),
+              ]}
+            />
           </div>
         </div>
 

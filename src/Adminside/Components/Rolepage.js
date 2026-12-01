@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import styles from "../CSS/Rolepage.module.css";
-import { Search, Pencil, Users, ShieldCheck, Trash2, RefreshCw } from "lucide-react";
+import { Search, Pencil, Users, ShieldCheck, Trash2, RefreshCw, X } from "lucide-react";
 import BulkAssignModal from "./BulkAssignModal";
 import { InfoTooltip } from "./InfoTooltip";
 import ConfirmModal from "./ConfirmModal";
@@ -303,8 +303,24 @@ const Rolepage = () => {
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleCreate}
           >
-            <h2>Create New Role</h2>
-            <div className={styles.horizontalLine} />
+            <div className={styles.modalHeader}>
+              <div className={styles.modalTitleGroup}>
+                <div className={styles.modalIconBadge}>
+                  <ShieldCheck size={18} />
+                </div>
+                <div>
+                  <h2>Create New Role</h2>
+                  <p className={styles.modalSub}>Define team permissions and scope</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className={styles.modalCloseBtn}
+                onClick={() => !submitting && setShowModal(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
 
             <label className={styles.label}>Role Name *</label>
             <input
@@ -359,16 +375,33 @@ const Rolepage = () => {
             onSubmit={handleUpdate}
           >
             <div className={styles.modalHeader}>
-              <h2>Update Role</h2>
-              <button
-                type="button"
-                className={styles.deleteBtn}
-                onClick={() =>
-                  setConfirmRole({ _id: roleid, rolename: eroleName || "this role" })
-                }
-              >
-                <Trash2 size={14} /> Delete
-              </button>
+              <div className={styles.modalTitleGroup}>
+                <div className={styles.modalIconBadge}>
+                  <Pencil size={18} />
+                </div>
+                <div>
+                  <h2>Update Role</h2>
+                  <p className={styles.modalSub}>Modify role scope and team assignments</p>
+                </div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <button
+                  type="button"
+                  className={styles.deleteBtn}
+                  onClick={() =>
+                    setConfirmRole({ _id: roleid, rolename: eroleName || "this role" })
+                  }
+                >
+                  <Trash2 size={14} /> Delete
+                </button>
+                <button
+                  type="button"
+                  className={styles.modalCloseBtn}
+                  onClick={() => !submitting && setEditModal(false)}
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </div>
 
             <label className={styles.label}>Role Name *</label>

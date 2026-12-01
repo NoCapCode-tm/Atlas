@@ -10,14 +10,18 @@ import {
   FileSpreadsheet,
   FileText,
   ImageIcon,
+  Pencil,
   Plus,
+  Search,
   ShieldAlert,
   CheckCircle2,
+  Users,
   X,
 } from "lucide-react";
 import { Doughnut } from "react-chartjs-2";
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from "chart.js";
 import Createtaskmodal from "./Createtaskmodal";
+import AdminSelect from "./AdminSelect";
 import { useAdminData, useAdminResources } from "../context/AdminDataContext";
 import {
   apiClient,
@@ -40,7 +44,9 @@ function TaskStatusDonut({ completed, inProgress, todo }) {
     datasets: [
       {
         data: hasData ? [completed, inProgress, todo] : [1],
-        backgroundColor: hasData ? ["#10B981", "#6D5BD0", "#475569"] : ["rgba(255,255,255,0.08)"],
+        backgroundColor: hasData
+          ? ["#10B981", "#6D5BD0", "#475569"]
+          : ["rgba(255,255,255,0.08)"],
         borderWidth: 0,
         cutout: "72%",
       },
@@ -85,7 +91,6 @@ export default function ProjectWorkspace() {
   const [fetchedProject, setFetchedProject] = useState(null);
   const [singleLoading, setSingleLoading] = useState(false);
 
-  // Edit project fields
   const [projectName, setProjectName] = useState("");
   const [managerId, setManagerId] = useState("");
   const [startDate, setStartDate] = useState("");
@@ -97,7 +102,6 @@ export default function ProjectWorkspace() {
   const [team, setTeam] = useState([]);
   const [savingProject, setSavingProject] = useState(false);
 
-  // Issue fields
   const [issueTitle, setIssueTitle] = useState("");
   const [issueDescription, setIssueDescription] = useState("");
   const [issueCategory, setIssueCategory] = useState("Technical");
@@ -185,7 +189,10 @@ export default function ProjectWorkspace() {
     [projectTasks]
   );
   const inProgressCount = useMemo(
-    () => projectTasks.filter((t) => t.status === "In Progress" || t.status === "In Review").length,
+    () =>
+      projectTasks.filter(
+        (t) => t.status === "In Progress" || t.status === "In Review"
+      ).length,
     [projectTasks]
   );
   const todoCount = useMemo(
@@ -203,7 +210,9 @@ export default function ProjectWorkspace() {
   const hoursSpent = useMemo(() => {
     const totalMs = projectTasks.reduce((sum, task) => {
       if (task.status === "Completed" && task.completedAt && task.createdAt) {
-        return sum + Math.max(new Date(task.completedAt) - new Date(task.createdAt), 0);
+        return (
+          sum + Math.max(new Date(task.completedAt) - new Date(task.createdAt), 0)
+        );
       }
       return sum;
     }, 0);
@@ -217,7 +226,9 @@ export default function ProjectWorkspace() {
       (t.dependencies?.files || []).forEach((f) => {
         const rawUrl = typeof f === "string" ? f : f?.img || "";
         if (!rawUrl) return;
-        const cleanName = decodeURIComponent(rawUrl.split("/").pop().split("?")[0] || "Attachment");
+        const cleanName = decodeURIComponent(
+          rawUrl.split("/").pop().split("?")[0] || "Attachment"
+        );
         const ext = cleanName.split(".").pop().toLowerCase();
         const kind =
           ext === "pdf"
@@ -240,7 +251,8 @@ export default function ProjectWorkspace() {
   }, [projectTasks, allUsers]);
 
   const projectManager = useMemo(
-    () => allUsers.find((u) => String(u._id) === String(project?.manager)) || null,
+    () =>
+      allUsers.find((u) => String(u._id) === String(project?.manager)) || null,
     [allUsers, project?.manager]
   );
 
@@ -253,6 +265,38 @@ export default function ProjectWorkspace() {
       ),
     [allUsers]
   );
+
+  const managerOptions = useMemo(
+    () =>
+      managers.map((m) => ({
+        value: m._id,
+        label: m.name,
+        description: m.role || m?.designation?.name || "Manager",
+      })),
+    [managers]
+  );
+
+  const memberOptions = useMemo(
+    () =>
+      allUsers.map((u) => ({
+        value: u._id,
+        label: u.name,
+        description: u.role || u?.designation?.name || "Employee",
+      })),
+    [allUsers]
+  );
+
+  const teamMembersResolved = useMemo(() => {
+    return (project?.team?.assignedMembers || []).map((m) => {
+      const u = allUsers.find((usr) => String(usr._id) === String(m.userId));
+      return {
+        id: m.userId,
+        name: u?.name || "Member",
+        avatar: u?.profilepicture || "",
+        role: m.role || u?.role || "Contributor",
+      };
+    });
+  }, [project, allUsers]);
 
   const addPair = () => {
     if (!selectedMember || !selectedRole) return;
@@ -270,7 +314,13 @@ export default function ProjectWorkspace() {
   };
 
   const handleUpdateProject = async () => {
-    if (!projectName.trim() || !managerId || !startDate || !endDate || !description.trim()) {
+    if (
+      !projectName.trim() ||
+      !managerId ||
+      !startDate ||
+      !endDate ||
+      !description.trim()
+    ) {
       notifyError("Fill all required project fields");
       return;
     }
@@ -408,36 +458,46 @@ export default function ProjectWorkspace() {
         {/* Project Header */}
         <div className={styles.header}>
           <div className={styles.headerLeft}>
-            <h1>{project.projectname}</h1>
-            <p>{project.description}</p>
+            <div className={styles.titleLine}>
+              <h1>{project.projectname}</h1>
+              <span className={styles.projectStatusTag}>
+                {project?.progress?.status || "Ongoing"}
+              </span>
+            </div>
+            <p className={styles.projectDescText}>{project.description}</p>
             <div className={styles.meta}>
-              <span>Manager: {projectManager?.name || "Unassigned"}</span>
+              <span>
+                Manager: <strong>{projectManager?.name || "Unassigned"}</strong>
+              </span>
               <span>
                 Timeline: {formatDateShort(project?.timeline?.startDate)} →{" "}
                 {formatDateShort(project?.timeline?.endDate)}
               </span>
-              <span>Team: {project?.team?.assignedMembers?.length || 0} members</span>
+              <span>Team: {teamMembersResolved.length} members</span>
             </div>
-            <div className={styles.avatars}>
-              {(project?.team?.assignedMembers || []).map((m, i) => {
-                const u = allUsers.find((usr) => String(usr._id) === String(m.userId));
-                return u?.profilepicture ? (
-                  <img
-                    key={i}
-                    src={u.profilepicture}
-                    alt={u.name}
-                    title={u.name}
-                  />
-                ) : (
-                  <div
-                    key={i}
-                    className={styles.headerAvatarFallback}
-                    title={u?.name || "Member"}
-                  >
-                    {getInitials(u?.name || "M")}
-                  </div>
-                );
-              })}
+
+            <div className={styles.avatarsRow}>
+              <div className={styles.avatars}>
+                {teamMembersResolved.map((mem, i) =>
+                  mem.avatar ? (
+                    <img
+                      key={mem.id || i}
+                      src={mem.avatar}
+                      alt={mem.name}
+                      title={`${mem.name} · ${mem.role}`}
+                      className={styles.headerAvatarImg}
+                    />
+                  ) : (
+                    <div
+                      key={mem.id || i}
+                      className={styles.headerAvatarFallback}
+                      title={`${mem.name} · ${mem.role}`}
+                    >
+                      {getInitials(mem.name)}
+                    </div>
+                  )
+                )}
+              </div>
             </div>
           </div>
 
@@ -455,7 +515,7 @@ export default function ProjectWorkspace() {
                 className={styles.secondaryBtn}
                 onClick={() => setShowEditModal(true)}
               >
-                Edit Project
+                <Pencil size={14} /> Edit Project
               </button>
               <button
                 type="button"
@@ -480,6 +540,7 @@ export default function ProjectWorkspace() {
         <div className={styles.tabs}>
           {[
             { id: "overview", label: "Overview" },
+            { id: "team", label: `Team (${teamMembersResolved.length})` },
             { id: "tasks", label: `Tasks (${projectTasks.length})` },
             { id: "risks", label: `Risks (${risks.length})` },
             { id: "files", label: `Files (${files.length})` },
@@ -496,7 +557,6 @@ export default function ProjectWorkspace() {
           ))}
         </div>
 
-        {/* TAB CONTENT */}
         {tabs === "overview" && (
           <>
             <div className={styles.statsGrid}>
@@ -585,6 +645,48 @@ export default function ProjectWorkspace() {
           </>
         )}
 
+        {tabs === "team" && (
+          <div className={styles.risksPanel}>
+            <div className={styles.risksTop}>
+              <h3>
+                <Users size={18} /> Project Squad ({teamMembersResolved.length})
+              </h3>
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                onClick={() => setShowEditModal(true)}
+              >
+                <Pencil size={14} /> Manage Squad
+              </button>
+            </div>
+            {!teamMembersResolved.length ? (
+              <p className={styles.emptyText}>No members mapped to this project yet.</p>
+            ) : (
+              <div className={styles.teamRosterGrid}>
+                {teamMembersResolved.map((mem) => (
+                  <div
+                    key={mem.id}
+                    className={styles.teamRosterCard}
+                    onClick={() => navigate(`/employees/${mem.id}`)}
+                  >
+                    {mem.avatar ? (
+                      <img src={mem.avatar} alt={mem.name} className={styles.rosterAvatarImg} />
+                    ) : (
+                      <div className={styles.rosterAvatarFallback}>
+                        {getInitials(mem.name)}
+                      </div>
+                    )}
+                    <div>
+                      <h4>{mem.name}</h4>
+                      <p>{mem.role}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {tabs === "tasks" && (
           <div className={styles.tasksSection}>
             <div className={styles.taskFilters}>
@@ -659,10 +761,16 @@ export default function ProjectWorkspace() {
                       onClick={() => setSelectedRisk(risk)}
                     >
                       <div className={styles.riskCardTop}>
-                        <span className={`${styles.severityTag} ${styles[risk.severity?.toLowerCase()] || ""}`}>
+                        <span
+                          className={`${styles.severityTag} ${
+                            styles[risk.severity?.toLowerCase()] || ""
+                          }`}
+                        >
                           {risk.severity || "Medium"}
                         </span>
-                        <span className={isResolved ? styles.resolvedPill : styles.raisedPill}>
+                        <span
+                          className={isResolved ? styles.resolvedPill : styles.raisedPill}
+                        >
                           {risk.status || "Raised"}
                         </span>
                       </div>
@@ -681,7 +789,9 @@ export default function ProjectWorkspace() {
                             }}
                           >
                             <CheckCircle2 size={14} />{" "}
-                            {resolvingRiskId === risk._id ? "Updating..." : "Mark Resolved"}
+                            {resolvingRiskId === risk._id
+                              ? "Updating..."
+                              : "Mark Resolved"}
                           </button>
                         )}
                       </div>
@@ -696,7 +806,9 @@ export default function ProjectWorkspace() {
         {tabs === "files" && (
           <div className={styles.filesGrid}>
             {files.length === 0 ? (
-              <p className={styles.emptyText}>No task files uploaded for this project yet.</p>
+              <p className={styles.emptyText}>
+                No task files uploaded for this project yet.
+              </p>
             ) : (
               files.map((f, i) => (
                 <a
@@ -771,203 +883,235 @@ export default function ProjectWorkspace() {
         />
       )}
 
-      {/* EDIT PROJECT MODAL */}
+      {/* EDIT PROJECT OVERLAY */}
       {showEditModal && (
         <div
           className={styles.overlay}
           onClick={() => !savingProject && setShowEditModal(false)}
+          role="dialog"
+          aria-modal="true"
         >
           <div className={styles.modalWrap} onClick={(e) => e.stopPropagation()}>
-            <div className={styles.left2}>
-              <div className={styles.modalTopHead}>
-                <h3 className={styles.formTitle}>Edit Project</h3>
-                <button
-                  type="button"
-                  className={styles.modalCloseBtn}
-                  onClick={() => !savingProject && setShowEditModal(false)}
-                >
-                  <X size={18} />
-                </button>
+            <div className={styles.modalHeaderBar}>
+              <div className={styles.modalTitleGroup}>
+                <div className={styles.modalIconBadge}>
+                  <Pencil size={18} />
+                </div>
+                <div>
+                  <h3 className={styles.formTitle}>Edit Project</h3>
+                  <p className={styles.modalSubTitle}>
+                    Update ownership, timeline window, and assigned squad members
+                  </p>
+                </div>
               </div>
-
-              <label className={styles.label}>Project Name *</label>
-              <input
-                className={styles.input}
-                value={projectName}
-                onChange={(e) => setProjectName(e.target.value)}
-              />
-
-              <label className={styles.label}>Project Manager *</label>
-              <select
-                className={styles.input}
-                value={managerId}
-                onChange={(e) => setManagerId(e.target.value)}
+              <button
+                type="button"
+                className={styles.modalCloseBtn}
+                onClick={() => !savingProject && setShowEditModal(false)}
               >
-                <option value="">Select Manager</option>
-                {managers.map((m) => (
-                  <option key={m._id} value={m._id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
+                <X size={18} />
+              </button>
+            </div>
 
-              <div className={styles.row}>
-                <div>
-                  <label className={styles.label}>Start Date *</label>
+            <div className={styles.modalColumns}>
+              <div className={styles.left2}>
+                <div className={styles.fieldGroup}>
+                  <label className={styles.label}>Project Name *</label>
                   <input
-                    type="date"
                     className={styles.input}
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
+                    value={projectName}
+                    onChange={(e) => setProjectName(e.target.value)}
                   />
                 </div>
-                <div>
-                  <label className={styles.label}>End Date *</label>
-                  <input
-                    type="date"
-                    className={styles.input}
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
+
+                <div className={styles.fieldGroup}>
+                  <AdminSelect
+                    label="Project Manager"
+                    required
+                    searchable
+                    value={managerId}
+                    options={managerOptions}
+                    onChange={setManagerId}
+                    placeholder="Select Manager"
                   />
                 </div>
+
+                <div className={styles.row}>
+                  <div className={styles.fieldGroup}>
+                    <label className={styles.label}>Start Date *</label>
+                    <input
+                      type="date"
+                      className={styles.input}
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                    />
+                  </div>
+                  <div className={styles.fieldGroup}>
+                    <label className={styles.label}>End Date *</label>
+                    <input
+                      type="date"
+                      className={styles.input}
+                      value={endDate}
+                      onChange={(e) => setEndDate(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className={styles.fieldGroup}>
+                  <label className={styles.label}>Add Member &amp; Role</label>
+                  <div className={styles.pairRow}>
+                    <AdminSelect
+                      searchable
+                      value={selectedMember}
+                      options={memberOptions}
+                      onChange={setSelectedMember}
+                      placeholder="Select Member"
+                    />
+                    <AdminSelect
+                      value={selectedRole}
+                      options={ROLE_OPTIONS}
+                      onChange={setSelectedRole}
+                      placeholder="Select Role"
+                    />
+                    <button
+                      type="button"
+                      className={styles.addBtn}
+                      onClick={addPair}
+                      disabled={!selectedMember || !selectedRole}
+                    >
+                      Add
+                    </button>
+                  </div>
+                </div>
+
+                <div className={styles.fieldGroup}>
+                  <label className={styles.label}>Description *</label>
+                  <textarea
+                    rows={3}
+                    className={styles.textarea}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                  />
+                </div>
+
+                {team.length > 0 && (
+                  <div className={styles.selectedWrap}>
+                    {team.map((t) => {
+                      const emp = allUsers.find((e) => String(e._id) === String(t.userId));
+                      return (
+                        <div key={t.userId} className={styles.chip}>
+                          {emp?.profilepicture ? (
+                            <img
+                              src={emp.profilepicture}
+                              alt={emp.name}
+                              className={styles.chipAvatarImg}
+                            />
+                          ) : (
+                            <div className={styles.chipAvatarFallback}>
+                              {getInitials(emp?.name)}
+                            </div>
+                          )}
+                          <div className={styles.chipText}>
+                            <div className={styles.chipName}>{emp?.name || "Member"}</div>
+                            <div className={styles.chipRole}>{t.role}</div>
+                          </div>
+                          <button
+                            type="button"
+                            className={styles.chipRemove}
+                            onClick={() => removePair(t.userId)}
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
-              <label className={styles.label}>Add Member &amp; Role</label>
-              <div className={styles.pairRow}>
-                <select
-                  className={styles.input}
-                  value={selectedMember}
-                  onChange={(e) => setSelectedMember(e.target.value)}
-                >
-                  <option value="">Select Member</option>
-                  {allUsers.map((emp) => (
-                    <option key={emp._id} value={emp._id}>
-                      {emp.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  className={styles.input}
-                  value={selectedRole}
-                  onChange={(e) => setSelectedRole(e.target.value)}
-                >
-                  <option value="">Select Role</option>
-                  {ROLE_OPTIONS.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className={styles.addBtn}
-                  onClick={addPair}
-                  disabled={!selectedMember || !selectedRole}
-                >
-                  Add
-                </button>
-              </div>
-
-              <label className={styles.label}>Description *</label>
-              <textarea
-                className={styles.textarea}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-
-              <div className={styles.selectedWrap}>
-                {team.map((t) => {
-                  const emp = allUsers.find((e) => String(e._id) === String(t.userId));
-                  return (
-                    <div key={t.userId} className={styles.chip}>
-                      <div className={styles.chipAvatarFallback}>
-                        {getInitials(emp?.name)}
-                      </div>
-                      <div className={styles.chipText}>
-                        <div className={styles.chipName}>{emp?.name || "Member"}</div>
-                        <div className={styles.chipRole}>{t.role}</div>
-                      </div>
-                      <button
-                        type="button"
-                        className={styles.chipRemove}
-                        onClick={() => removePair(t.userId)}
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className={styles.formFooter}>
-                <button
-                  type="button"
-                  className={styles.cancelBtn}
-                  onClick={() => !savingProject && setShowEditModal(false)}
-                  disabled={savingProject}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className={styles.createBtn}
-                  onClick={handleUpdateProject}
-                  disabled={savingProject}
-                >
-                  {savingProject ? "Saving..." : "Save Changes"}
-                </button>
+              <div className={styles.right2}>
+                <h4 className={styles.dirTitle}>Team Directory</h4>
+                <div className={styles.dirSearchWrap}>
+                  <Search size={15} />
+                  <input
+                    className={styles.dirSearchInput}
+                    placeholder="Search employees..."
+                    value={memberSearch}
+                    onChange={(e) => setMemberSearch(e.target.value)}
+                  />
+                </div>
+                <div className={styles.employeesList}>
+                  {allUsers
+                    .filter(
+                      (emp) =>
+                        !memberSearch.trim() ||
+                        emp.name?.toLowerCase().includes(memberSearch.toLowerCase())
+                    )
+                    .map((emp) => {
+                      const alreadyIn = team.some(
+                        (t) => String(t.userId) === String(emp._id)
+                      );
+                      return (
+                        <div
+                          key={emp._id}
+                          className={`${styles.empCard} ${alreadyIn ? styles.disabled : ""}`}
+                          onClick={() => {
+                            if (!alreadyIn) setSelectedMember(emp._id);
+                          }}
+                        >
+                          {emp.profilepicture ? (
+                            <img
+                              src={emp.profilepicture}
+                              alt={emp.name}
+                              className={styles.empAvatarImg}
+                            />
+                          ) : (
+                            <div className={styles.chipAvatarFallback}>
+                              {getInitials(emp.name)}
+                            </div>
+                          )}
+                          <div className={styles.empInfo}>
+                            <div className={styles.empName}>{emp.name}</div>
+                            <div className={styles.empRoleSmall}>
+                              {emp.role || emp?.designation?.name || "Employee"}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
               </div>
             </div>
 
-            <div className={styles.right2}>
-              <input
-                className={styles.search}
-                placeholder="Search employees..."
-                value={memberSearch}
-                onChange={(e) => setMemberSearch(e.target.value)}
-              />
-              <div className={styles.employeesList}>
-                {allUsers
-                  .filter(
-                    (emp) =>
-                      !memberSearch.trim() ||
-                      emp.name?.toLowerCase().includes(memberSearch.toLowerCase())
-                  )
-                  .map((emp) => {
-                    const alreadyIn = team.some(
-                      (t) => String(t.userId) === String(emp._id)
-                    );
-                    return (
-                      <div
-                        key={emp._id}
-                        className={`${styles.empCard} ${alreadyIn ? styles.disabled : ""}`}
-                        onClick={() => {
-                          if (!alreadyIn) setSelectedMember(emp._id);
-                        }}
-                      >
-                        <div className={styles.chipAvatarFallback}>
-                          {getInitials(emp.name)}
-                        </div>
-                        <div className={styles.empInfo}>
-                          <div className={styles.empName}>{emp.name}</div>
-                          <div className={styles.empRoleSmall}>
-                            {emp.role || emp?.designation?.name || "Employee"}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-              </div>
+            <div className={styles.formFooter}>
+              <button
+                type="button"
+                className={styles.cancelBtn}
+                onClick={() => !savingProject && setShowEditModal(false)}
+                disabled={savingProject}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={styles.createBtn}
+                onClick={handleUpdateProject}
+                disabled={savingProject}
+              >
+                {savingProject ? "Saving..." : "Save Changes"}
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* RAISE ISSUE MODAL */}
+      {/* RAISE ISSUE OVERLAY */}
       {showIssueModal && (
         <div
           className={styles.overlay}
           onClick={() => !savingIssue && setShowIssueModal(false)}
+          role="dialog"
+          aria-modal="true"
         >
           <form
             className={styles.riskModal}
@@ -975,7 +1119,12 @@ export default function ProjectWorkspace() {
             onSubmit={handleRaiseIssue}
           >
             <div className={styles.modalTopHead}>
-              <h3 className={styles.formTitle}>Raise Project Risk</h3>
+              <div className={styles.modalTitleGroup}>
+                <div className={`${styles.modalIconBadge} ${styles.riskIconBadge}`}>
+                  <ShieldAlert size={18} />
+                </div>
+                <h3 className={styles.formTitle}>Raise Project Risk</h3>
+              </div>
               <button
                 type="button"
                 className={styles.modalCloseBtn}
@@ -985,55 +1134,47 @@ export default function ProjectWorkspace() {
               </button>
             </div>
 
-            <label className={styles.label}>Risk Title *</label>
-            <input
-              className={styles.input}
-              value={issueTitle}
-              onChange={(e) => setIssueTitle(e.target.value)}
-              placeholder="API gateway rate-limit blocker"
-              required
-            />
-
-            <div className={styles.row}>
-              <div>
-                <label className={styles.label}>Category *</label>
-                <select
-                  className={styles.input}
-                  value={issueCategory}
-                  onChange={(e) => setIssueCategory(e.target.value)}
-                >
-                  <option value="Technical">Technical</option>
-                  <option value="Timeline">Timeline</option>
-                  <option value="Resource">Resource</option>
-                  <option value="Security">Security</option>
-                  <option value="Scope">Scope</option>
-                </select>
-              </div>
-              <div>
-                <label className={styles.label}>Severity *</label>
-                <select
-                  className={styles.input}
-                  value={issueSeverity}
-                  onChange={(e) => setIssueSeverity(e.target.value)}
-                >
-                  <option value="Low">Low</option>
-                  <option value="Medium">Medium</option>
-                  <option value="High">High</option>
-                  <option value="Critical">Critical</option>
-                </select>
-              </div>
+            <div className={styles.fieldGroup}>
+              <label className={styles.label}>Risk Title *</label>
+              <input
+                className={styles.input}
+                value={issueTitle}
+                onChange={(e) => setIssueTitle(e.target.value)}
+                placeholder="API gateway rate-limit blocker"
+                required
+              />
             </div>
 
-            <label className={styles.label}>Details *</label>
-            <textarea
-              className={styles.textarea}
-              value={issueDescription}
-              onChange={(e) => setIssueDescription(e.target.value)}
-              placeholder="Impact, mitigation plan, and owners..."
-              required
-            />
+            <div className={styles.row}>
+              <AdminSelect
+                label="Category"
+                required
+                value={issueCategory}
+                options={["Technical", "Timeline", "Resource", "Security", "Scope"]}
+                onChange={setIssueCategory}
+              />
+              <AdminSelect
+                label="Severity"
+                required
+                value={issueSeverity}
+                options={["Low", "Medium", "High", "Critical"]}
+                onChange={setIssueSeverity}
+              />
+            </div>
 
-            <div className={styles.formFooter}>
+            <div className={styles.fieldGroup} style={{ marginTop: 12 }}>
+              <label className={styles.label}>Details *</label>
+              <textarea
+                rows={4}
+                className={styles.textarea}
+                value={issueDescription}
+                onChange={(e) => setIssueDescription(e.target.value)}
+                placeholder="Impact, mitigation plan, and owners..."
+                required
+              />
+            </div>
+
+            <div className={styles.modalActionsSimple}>
               <button
                 type="button"
                 className={styles.cancelBtn}
@@ -1065,11 +1206,11 @@ export default function ProjectWorkspace() {
               </button>
             </div>
             <p className={styles.riskModalMeta}>
-              Category: {selectedRisk.category} · Severity: {selectedRisk.severity} · Status:{" "}
-              {selectedRisk.status}
+              Category: {selectedRisk.category} · Severity: {selectedRisk.severity} ·
+              Status: {selectedRisk.status}
             </p>
             <p className={styles.riskModalDesc}>{selectedRisk.details}</p>
-            <div className={styles.formFooter}>
+            <div className={styles.modalActionsSimple}>
               <button
                 type="button"
                 className={styles.cancelBtn}

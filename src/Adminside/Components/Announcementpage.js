@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import styles from "../CSS/Announcementpage.module.css";
 import { Calendar, Megaphone, Plus, RefreshCw, Search, ShieldAlert, Users, X } from "lucide-react";
 import { CardGridSkeleton, KpiRowSkeleton } from "./AdminSkeleton";
+import AdminSelect from "./AdminSelect";
 import { useAdminData, useAdminResources } from "../context/AdminDataContext";
 import {
   apiClient,
@@ -225,18 +226,21 @@ export default function Announcementpage() {
                       onChange={(e) => setHistorySearch(e.target.value)}
                     />
                   </div>
-                  <select
-                    className={styles.typeSelect}
-                    value={typeFilter}
-                    onChange={(e) => setTypeFilter(e.target.value)}
-                  >
-                    <option value="All">All Types</option>
-                    <option value="General Announcement">General Announcement</option>
-                    <option value="Important Update">Important Update</option>
-                    <option value="Reminder">Reminder</option>
-                    <option value="Warning/Inquiry">Warning/Inquiry</option>
-                    <option value="Emergency">Emergency</option>
-                  </select>
+                  <div className={styles.typeFilterWrap}>
+                    <AdminSelect
+                      size="sm"
+                      value={typeFilter}
+                      onChange={setTypeFilter}
+                      options={[
+                        { label: "All Types", value: "All" },
+                        "General Announcement",
+                        "Important Update",
+                        "Reminder",
+                        "Warning/Inquiry",
+                        "Emergency",
+                      ]}
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -294,13 +298,21 @@ export default function Announcementpage() {
             onSubmit={handlePublish}
           >
             <div className={styles.modalHeader}>
-              <h2>Create Broadcast</h2>
+              <div className={styles.modalTitleGroup}>
+                <div className={styles.modalIconBadge}>
+                  <Megaphone size={18} />
+                </div>
+                <div>
+                  <h2>Create Broadcast</h2>
+                  <p className={styles.modalSub}>Deliver company announcements with priority targeting</p>
+                </div>
+              </div>
               <button
                 type="button"
                 className={styles.closeBtn}
                 onClick={() => !publishing && setOverlay(false)}
               >
-                <X size={20} />
+                <X size={18} />
               </button>
             </div>
 
@@ -318,31 +330,26 @@ export default function Announcementpage() {
             <div className={styles.doubleGrid}>
               <div className={styles.modalField}>
                 <label>Type *</label>
-                <select
-                  className={styles.input}
+                <AdminSelect
                   value={type}
-                  onChange={(e) => setType(e.target.value)}
-                >
-                  <option value="General Announcement">General Announcement</option>
-                  <option value="Important Update">Important Update</option>
-                  <option value="Reminder">Reminder</option>
-                  <option value="Warning/Inquiry">Warning/Inquiry</option>
-                  <option value="Emergency">Emergency</option>
-                </select>
+                  onChange={setType}
+                  options={[
+                    "General Announcement",
+                    "Important Update",
+                    "Reminder",
+                    "Warning/Inquiry",
+                    "Emergency",
+                  ]}
+                />
               </div>
 
               <div className={styles.modalField}>
                 <label>Priority *</label>
-                <select
-                  className={styles.input}
+                <AdminSelect
                   value={priority}
-                  onChange={(e) => setPriority(e.target.value)}
-                >
-                  <option value="Low">Low</option>
-                  <option value="Medium">Medium</option>
-                  <option value="High">High</option>
-                  <option value="Critical">Critical</option>
-                </select>
+                  onChange={setPriority}
+                  options={["Low", "Medium", "High", "Critical"]}
+                />
               </div>
             </div>
 
@@ -488,7 +495,15 @@ export default function Announcementpage() {
         >
           <div className={styles.pickerModal} onClick={(e) => e.stopPropagation()}>
             <div className={styles.modalHeader}>
-              <h3>Select Project Teams</h3>
+              <div className={styles.modalTitleGroup}>
+                <div className={styles.modalIconBadge}>
+                  <Users size={18} />
+                </div>
+                <div>
+                  <h3>Select Project Teams</h3>
+                  <p className={styles.modalSub}>{selectedTeams.length} teams selected</p>
+                </div>
+              </div>
               <button
                 type="button"
                 className={styles.closeBtn}
@@ -534,7 +549,15 @@ export default function Announcementpage() {
         >
           <div className={styles.pickerModal} onClick={(e) => e.stopPropagation()}>
             <div className={styles.modalHeader}>
-              <h3>Select Recipients</h3>
+              <div className={styles.modalTitleGroup}>
+                <div className={styles.modalIconBadge}>
+                  <Users size={18} />
+                </div>
+                <div>
+                  <h3>Select Recipients</h3>
+                  <p className={styles.modalSub}>{selectedPeople.length} members selected</p>
+                </div>
+              </div>
               <button
                 type="button"
                 className={styles.closeBtn}

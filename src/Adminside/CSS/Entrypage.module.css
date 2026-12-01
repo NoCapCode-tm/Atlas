@@ -21,6 +21,13 @@
   width: 100%;
 }
 
+.content {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
 .logo {
   width: max-content;
   position: absolute;

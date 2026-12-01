@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { InfoTooltip } from "./InfoTooltip";
 import { KpiRowSkeleton, TableSkeleton } from "./AdminSkeleton";
+import AdminSelect from "./AdminSelect";
 import { useAdminData, useAdminResources } from "../context/AdminDataContext";
 import {
   apiClient,
@@ -272,15 +273,14 @@ const Ticketpage = () => {
               >
                 <UserPlus size={15} /> {assignee ? `Assigned: ${assignee.name}` : "Assign Staff"}
               </button>
-              <select
-                className={styles.statusSelectDark}
-                value={activeTicket.status}
-                onChange={(e) => handleStatusChange(e.target.value)}
-              >
-                <option value="Open">Open</option>
-                <option value="In Progress">In Progress</option>
-                <option value="Resolved & Closed">Resolved &amp; Closed</option>
-              </select>
+              <div className={styles.detailStatusSelectWrap}>
+                <AdminSelect
+                  size="sm"
+                  value={activeTicket.status}
+                  onChange={handleStatusChange}
+                  options={["Open", "In Progress", "Resolved & Closed"]}
+                />
+              </div>
             </div>
           </div>
 
@@ -368,7 +368,15 @@ const Ticketpage = () => {
           >
             <div className={styles.popupBoxDark} onClick={(e) => e.stopPropagation()}>
               <div className={styles.popupHeader}>
-                <h3>Assign Ticket</h3>
+                <div className={styles.popupTitleGroup}>
+                  <div className={styles.popupIconBadge}>
+                    <UserPlus size={18} />
+                  </div>
+                  <div>
+                    <h3>Assign Ticket</h3>
+                    <p className={styles.popupSub}>Select an owner responsible for resolution</p>
+                  </div>
+                </div>
                 <button
                   type="button"
                   className={styles.closeBtnDark}
@@ -378,18 +386,23 @@ const Ticketpage = () => {
                 </button>
               </div>
 
-              <select
-                className={styles.assignSelectDark}
-                value={selectedEmployee}
-                onChange={(e) => setSelectedEmployee(e.target.value)}
-              >
-                <option value="">Select Employee</option>
-                {users.map((u) => (
-                  <option key={u._id} value={u._id}>
-                    {u.name} ({u.role || u?.designation?.name || "Member"})
-                  </option>
-                ))}
-              </select>
+              <div className={styles.fieldDark}>
+                <label>Assignee</label>
+                <AdminSelect
+                  searchable
+                  value={selectedEmployee}
+                  onChange={setSelectedEmployee}
+                  placeholder="Select Employee..."
+                  options={[
+                    { label: "Unassigned", value: "" },
+                    ...users.map((u) => ({
+                      label: u.name,
+                      value: u._id,
+                      description: u.role || u?.designation?.name || "Member",
+                    })),
+                  ]}
+                />
+              </div>
 
               <div className={styles.popupActions}>
                 <button
@@ -602,35 +615,41 @@ const Ticketpage = () => {
                   </div>
 
                   <div className={styles.filterRowDark}>
-                    <select
-                      value={filterCategory}
-                      onChange={(e) => {
-                        setFilterCategory(e.target.value);
-                        setCurrentPage(1);
-                      }}
-                    >
-                      <option value="">All Categories</option>
-                      {["Access", "Payroll", "Hardware", "Software", "Bug", "IT", "HR"].map(
-                        (c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        )
-                      )}
-                    </select>
+                    <div className={styles.filterSelectBox}>
+                      <AdminSelect
+                        size="sm"
+                        value={filterCategory}
+                        onChange={(val) => {
+                          setFilterCategory(val);
+                          setCurrentPage(1);
+                        }}
+                        placeholder="All Categories"
+                        options={[
+                          { label: "All Categories", value: "" },
+                          ...["Access", "Payroll", "Hardware", "Software", "Bug", "IT", "HR"].map(
+                            (c) => ({ label: c, value: c })
+                          ),
+                        ]}
+                      />
+                    </div>
 
-                    <select
-                      value={filterStatus}
-                      onChange={(e) => {
-                        setFilterStatus(e.target.value);
-                        setCurrentPage(1);
-                      }}
-                    >
-                      <option value="">All Statuses</option>
-                      <option value="Open">Open</option>
-                      <option value="In Progress">In Progress</option>
-                      <option value="Resolved & Closed">Resolved &amp; Closed</option>
-                    </select>
+                    <div className={styles.filterSelectBox}>
+                      <AdminSelect
+                        size="sm"
+                        value={filterStatus}
+                        onChange={(val) => {
+                          setFilterStatus(val);
+                          setCurrentPage(1);
+                        }}
+                        placeholder="All Statuses"
+                        options={[
+                          { label: "All Statuses", value: "" },
+                          { label: "Open", value: "Open" },
+                          { label: "In Progress", value: "In Progress" },
+                          { label: "Resolved & Closed", value: "Resolved & Closed" },
+                        ]}
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -785,13 +804,20 @@ const Ticketpage = () => {
           onClick={() => !creating && setCreateTicketOpen(false)}
         >
           <form
-            className={styles.popupBoxDark}
-            style={{ width: "min(520px, 94vw)" }}
+            className={`${styles.popupBoxDark} ${styles.createModalBox}`}
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleCreate}
           >
             <div className={styles.popupHeader}>
-              <h3>Create Support Ticket</h3>
+              <div className={styles.popupTitleGroup}>
+                <div className={styles.popupIconBadge}>
+                  <TicketIcon size={18} />
+                </div>
+                <div>
+                  <h3>Create Support Ticket</h3>
+                  <p className={styles.popupSub}>Log an internal request with SLA tracking</p>
+                </div>
+              </div>
               <button
                 type="button"
                 className={styles.closeBtnDark}
@@ -815,29 +841,20 @@ const Ticketpage = () => {
             <div className={styles.twoColDark}>
               <div className={styles.fieldDark}>
                 <label>Category *</label>
-                <select
+                <AdminSelect
                   value={form.category}
-                  onChange={(e) => setForm({ ...form, category: e.target.value })}
-                >
-                  <option value="Software">Software</option>
-                  <option value="Hardware">Hardware</option>
-                  <option value="Access">Access</option>
-                  <option value="Payroll">Payroll</option>
-                  <option value="Bug">Bug</option>
-                </select>
+                  onChange={(val) => setForm({ ...form, category: val })}
+                  options={["Software", "Hardware", "Access", "Payroll", "Bug"]}
+                />
               </div>
 
               <div className={styles.fieldDark}>
                 <label>Priority *</label>
-                <select
+                <AdminSelect
                   value={form.priority}
-                  onChange={(e) => setForm({ ...form, priority: e.target.value })}
-                >
-                  <option value="Low">Low</option>
-                  <option value="Medium">Medium</option>
-                  <option value="High">High</option>
-                  <option value="Urgent">Urgent</option>
-                </select>
+                  onChange={(val) => setForm({ ...form, priority: val })}
+                  options={["Low", "Medium", "High", "Urgent"]}
+                />
               </div>
             </div>
 

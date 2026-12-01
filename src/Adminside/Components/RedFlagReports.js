@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { InfoTooltip } from "./InfoTooltip";
 import { ChartCardSkeleton, KpiRowSkeleton, TableSkeleton } from "./AdminSkeleton";
+import AdminSelect from "./AdminSelect";
 import { useAdminData, useAdminResources } from "../context/AdminDataContext";
 import {
   apiClient,
@@ -266,34 +267,41 @@ export default function RedFlagReports() {
                 </div>
 
                 <div className={styles.selectRow}>
-                  <select
-                    value={severityFilter}
-                    onChange={(e) => {
-                      setSeverityFilter(e.target.value);
-                      setPage(1);
-                    }}
-                  >
-                    <option value="">All Severities</option>
-                    <option value="Critical">Critical</option>
-                    <option value="High">High</option>
-                    <option value="Medium">Medium</option>
-                    <option value="Low">Low</option>
-                  </select>
+                  <div className={styles.filterSelectBox}>
+                    <AdminSelect
+                      size="sm"
+                      value={severityFilter}
+                      onChange={(val) => {
+                        setSeverityFilter(val);
+                        setPage(1);
+                      }}
+                      placeholder="All Severities"
+                      options={[
+                        { label: "All Severities", value: "" },
+                        { label: "Critical", value: "Critical" },
+                        { label: "High", value: "High" },
+                        { label: "Medium", value: "Medium" },
+                        { label: "Low", value: "Low" },
+                      ]}
+                    />
+                  </div>
 
-                  <select
-                    value={typeFilter}
-                    onChange={(e) => {
-                      setTypeFilter(e.target.value);
-                      setPage(1);
-                    }}
-                  >
-                    <option value="">All Categories</option>
-                    {uniqueTypes.map((tp) => (
-                      <option key={tp} value={tp}>
-                        {tp}
-                      </option>
-                    ))}
-                  </select>
+                  <div className={styles.filterSelectBox}>
+                    <AdminSelect
+                      size="sm"
+                      searchable={uniqueTypes.length > 6}
+                      value={typeFilter}
+                      onChange={(val) => {
+                        setTypeFilter(val);
+                        setPage(1);
+                      }}
+                      placeholder="All Categories"
+                      options={[
+                        { label: "All Categories", value: "" },
+                        ...uniqueTypes.map((tp) => ({ label: tp, value: tp })),
+                      ]}
+                    />
+                  </div>
                 </div>
               </div>
 
