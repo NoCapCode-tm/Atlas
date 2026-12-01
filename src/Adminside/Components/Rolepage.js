@@ -1,357 +1,441 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import styles from "../CSS/Rolepage.module.css";
-import { Search, Pencil, Users, ShieldCheck } from "lucide-react";
-import axios from "axios";
-import { API_URL } from "../../config";
-import { useNavigate } from "react-router";
-import { toast } from "react-toastify";
+import { Search, Pencil, Users, ShieldCheck, Trash2, RefreshCw } from "lucide-react";
 import BulkAssignModal from "./BulkAssignModal";
 import { InfoTooltip } from "./InfoTooltip";
+import ConfirmModal from "./ConfirmModal";
+import { CardGridSkeleton, KpiRowSkeleton } from "./AdminSkeleton";
+import { useAdminData, useAdminResources } from "../context/AdminDataContext";
+import {
+  apiClient,
+  extractResponsePayload,
+  notifyError,
+  notifySuccess,
+} from "../utils/apiClient";
 
 const Rolepage = () => {
-  const [roles, setRole] = useState([]);
-  const [users, setusers] = useState([]);
-
   const [showModal, setShowModal] = useState(false);
   const [editModal, setEditModal] = useState(false);
   const [bulkModal, setBulkModal] = useState(false);
 
   const [roleName, setRoleName] = useState("");
-  const [roleid, setroleid] = useState("");
   const [details, setDetails] = useState("");
 
-  const [eroleName, seteRoleName] = useState("");
-  const [edetails, seteDetails] = useState("");
+  const [roleid, setRoleid] = useState("");
+  const [eroleName, setEroleName] = useState("");
+  const [edetails, setEdetails] = useState("");
+  const [selectedUsers, setSelectedUsers] = useState([]);
+  const [userSearch, setUserSearch] = useState("");
 
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedUsers, setSelectedUsers] = useState([]);
-
-  // loaders
-  const [loadingRoles, setLoadingRoles] = useState(false);
-  const [loadingUsers, setLoadingUsers] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmRole, setConfirmRole] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
-  const navigate = useNavigate();
+  const { upsertResourceItem, removeResourceItem, invalidate, fetchMany } = useAdminData();
+  const { data, isLoading, isRefreshing, refresh } = useAdminResources([
+    "roles",
+    "employees",
+  ]);
 
-  // ---------------- FETCH ROLES ----------------
-  const fetchRoles = async () => {
-    try {
-      setLoadingRoles(true);
-      const res = await axios.get(
-        `${API_URL}admin/getroles`
-      );
-      setRole(res.data.message);
-    } catch {
-      toast.error("Failed to load roles");
-    } finally {
-      setLoadingRoles(false);
+  const roles = Array.isArray(data.roles) ? data.roles : [];
+  const users = Array.isArray(data.employees) ? data.employees : [];
+
+  const handleCreate = async (e) => {
+    e?.preventDefault?.();
+    if (!roleName.trim() || !details.trim()) {
+      notifyError("Role name and description are required");
+      return;
     }
-  };
 
-  // ---------------- FETCH USERS ----------------
-  const fetchUsers = async () => {
-    try {
-      setLoadingUsers(true);
-      const res = await axios.get(
-        `${API_URL}admin/getalluser`,
-        { withCredentials: true }
-      );
-      setusers(res.data.message);
-    } catch {
-      toast.error("Failed to load users");
-    } finally {
-      setLoadingUsers(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchRoles();
-    fetchUsers();
-  }, []);
-
-  // ---------------- CREATE ROLE ----------------
-  const handlecreate = async () => {
     try {
       setSubmitting(true);
-      await axios.post(
-        `${API_URL}admin/createrole`,
-        { rolename: roleName, details },
-        { withCredentials: true }
-      );
-      toast.success("Role Added Successfully");
+      const res = await apiClient.post("admin/createrole", {
+        rolename: roleName.trim(),
+        details: details.trim(),
+      });
+      const created = extractResponsePayload(res, "message");
+      if (created && created._id) {
+        upsertResourceItem("roles", created, { prepend: true });
+      }
+      notifySuccess("Role created successfully");
+      setRoleName("");
+      setDetails("");
       setShowModal(false);
-      fetchRoles();
-    } catch {
-      toast.error("Role not Created Successfully");
+    } catch (err) {
+      notifyError(err, "Could not create role");
     } finally {
       setSubmitting(false);
     }
   };
 
-  // ---------------- UPDATE ROLE ----------------
-  const handleupdate = async () => {
+  const handleOpenEdit = (role) => {
+    setRoleid(role._id);
+    setEroleName(role.rolename || "");
+    setEdetails(role.details || "");
+    setUserSearch("");
+    const assigned = users
+      .filter((u) => String(u.roleid) === String(role._id))
+      .map((u) => String(u._id));
+    setSelectedUsers(assigned);
+    setEditModal(true);
+  };
+
+  const handleUpdate = async (e) => {
+    e?.preventDefault?.();
+    if (!eroleName.trim()) {
+      notifyError("Role name is required");
+      return;
+    }
+
     try {
       setSubmitting(true);
-      await axios.put(
-        `${API_URL}admin/updaterole`,
-        {
-          roleid,
-          rolename: eroleName,
-          details: edetails,
-          users: selectedUsers,
-        },
-        { withCredentials: true }
-      );
-      toast.success("Role Updated Successfully");
+      const res = await apiClient.put("admin/updaterole", {
+        roleid,
+        rolename: eroleName.trim(),
+        details: edetails.trim(),
+        users: selectedUsers,
+      });
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("roles", updated);
+      }
+      invalidate("employees");
+      fetchMany(["employees"], { force: true }).catch(() => {});
+      notifySuccess("Role updated successfully");
       setEditModal(false);
-      fetchRoles();
-      fetchUsers();
-    } catch {
-      toast.error("Role not Updated Successfully");
+    } catch (err) {
+      notifyError(err, "Update failed");
     } finally {
       setSubmitting(false);
     }
   };
 
-  // ---------------- TOGGLE USER ----------------
-  const toggleUser = (userId) => {
+  const handleConfirmDelete = async () => {
+    if (!confirmRole?._id) return;
+    try {
+      setDeleting(true);
+      await apiClient.delete(`admin/deleterole/${confirmRole._id}`);
+      removeResourceItem("roles", confirmRole._id);
+      invalidate("employees");
+      fetchMany(["employees"], { force: true }).catch(() => {});
+      notifySuccess(`Role "${confirmRole.rolename}" deleted`);
+      setConfirmRole(null);
+      setEditModal(false);
+    } catch (err) {
+      notifyError(err, "Delete failed");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const toggleUser = (id) => {
+    const strId = String(id);
     setSelectedUsers((prev) =>
-      prev.includes(userId)
-        ? prev.filter((id) => id !== userId)
-        : [...prev, userId]
+      prev.includes(strId) ? prev.filter((x) => x !== strId) : [...prev, strId]
     );
   };
 
-  const filteredRoles = roles.filter((role) =>
-    role.rolename.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredRoles = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return roles.filter(
+      (r) =>
+        !q ||
+        r.rolename?.toLowerCase().includes(q) ||
+        r.details?.toLowerCase().includes(q)
+    );
+  }, [roles, searchTerm]);
 
-  const getAvatarForRole = (name) => {
-    const map = {
-      Administrator: "👨‍💼",
-      Manager: "🧑‍💼",
-      HR: "👩‍💼",
-      Employee: "👨‍🔧",
-      Intern: "🎓",
-    };
-    return map[name] || "📌";
-  };
-
-  const handledelete =async(id)=>{
-     if (!window.confirm(`Delete Role "${eroleName}" ?`)) return;
-    try {
-      const response = await axios.delete(`${API_URL}admin/deleterole/${id}`,
-      {withCredentials:true}
+  const editableUsersList = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    return users
+      .filter(
+        (u) =>
+          !q ||
+          u.name?.toLowerCase().includes(q) ||
+          u.role?.toLowerCase().includes(q)
       )
-      console.log(response)
-      toast.success("Role Deleted Successfully")
-      window.location.reload();
+      .sort((a, b) => {
+        const aSel = selectedUsers.includes(String(a._id)) ? 0 : 1;
+        const bSel = selectedUsers.includes(String(b._id)) ? 0 : 1;
+        return aSel - bSel;
+      });
+  }, [users, userSearch, selectedUsers]);
 
-    } catch (error) {
-      toast.error("Role Cannot be deleted")
-    }
-  }
+  const totalMembersAssigned = users.filter((u) => Boolean(u.roleid)).length;
 
-  const getuserno = (roleName) => {
-  return users.filter(
-    (user) => user?.designation?.name === roleName
-  ).length;
-};
   return (
-    <>
-      <div className={styles.container}>
-        <div className={styles.titlesearchhead}>
-          <div className={styles.titlesearch}>
-            <h1 className={styles.title}>Role management
-              <InfoTooltip text="Manage user roles and control system access levels" />
-            </h1>
+    <div className={styles.container}>
+      <div className={styles.inner}>
+        <div className={styles.headerRow}>
+          <div>
+            <h1 className={styles.title}>Roles &amp; Access Control</h1>
+            <p className={styles.subtitle}>
+              Configure organization roles, permissions, and bulk member mapping
+            </p>
+          </div>
+          <button
+            type="button"
+            className={styles.syncBtn}
+            onClick={refresh}
+            disabled={isRefreshing}
+          >
+            <RefreshCw size={15} className={isRefreshing ? styles.spin : ""} />
+            {isRefreshing ? "Syncing..." : "Refresh"}
+          </button>
+        </div>
 
-            <div className={styles.searchWrapper}>
-              <Search size={18} className={styles.searchIcon} />
-              <input
-                className={styles.searchInput}
-                placeholder="Search role"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-              />
-            </div>
+        <div className={styles.topActionsBar}>
+          <div className={styles.searchWrapper}>
+            <Search size={18} />
+            <input
+              type="text"
+              placeholder="Search roles by name or description..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
           </div>
 
           <div className={styles.buttonRow}>
-            {/* <button className={styles.topBtn}>Permission Configuration</button> */}
             <button
+              type="button"
               className={styles.topBtn}
               onClick={() => setBulkModal(true)}
             >
-              Bulk Assign
+              Bulk Role Assign
             </button>
             <button
+              type="button"
               className={styles.createBtn}
               onClick={() => setShowModal(true)}
             >
-              Create role
+              + Create New Role
             </button>
           </div>
         </div>
 
-        {loadingRoles ? (
-          <p style={{ textAlign: "center", marginTop: 40 }}>
-            Loading roles...
-          </p>
-        ) : (
-          <div className={styles.grid}>
-            {filteredRoles.map((role) => (
-              <div key={role._id} className={styles.card}>
-                <div className={styles.cardTopRow}>
-                  <div className={styles.roleInfo}>
-                    <div className={styles.roleIcon}>
-                      {getAvatarForRole(role.rolename)}
-                    </div>
-                    <div className={styles.roleText}>
-                      <h3>{role.rolename}</h3>
-                      <p>
-  {role.details?.length > 60
-    ? role.details.slice(0, 60) + "..."
-    : role.details}
-</p>
-
-                    </div>
-                  </div>
-                </div>
-
-                <hr className={styles.line} />
-
-                <div className={styles.cardBottomRow}>
-                  <div className={styles.bottomItem}>
-                    <Users size={16} /> {getuserno(role.rolename)} users
-                  </div>
-                  {/* <div className={styles.bottomItem}>
-                    <ShieldCheck size={16} color="green" />{" "}
-                    {role.permissions || 48} permissions
-                  </div> */}
-                  <div
-                    className={styles.bottomItem}
-                    onClick={() => {
-                      seteRoleName(role.rolename);
-                      seteDetails(role.details);
-                      setroleid(role._id);
-
-                      const assigned = users
-                        .filter((u) => u.roleid === role._id)
-                        .map((u) => u._id);
-
-                      setSelectedUsers(assigned);
-                      setEditModal(true);
-                    }}
-                  >
-                    <Pencil size={16} color="green" /> Edit
-                  </div>
-                </div>
-              </div>
-            ))}
+        {isLoading ? (
+          <div className={styles.skeletonStack}>
+            <KpiRowSkeleton count={2} />
+            <CardGridSkeleton count={6} />
           </div>
+        ) : (
+          <>
+            <div className={styles.cardRow}>
+              <div className={styles.card}>
+                <div>
+                  <span className={styles.cardLabel}>Total Roles</span>
+                  <h2 className={styles.cardValue}>{roles.length}</h2>
+                </div>
+                <ShieldCheck size={34} color="#6D78FF" />
+              </div>
+
+              <div className={styles.card}>
+                <div>
+                  <span className={styles.cardLabel}>
+                    Users Mapped to Roles{" "}
+                    <InfoTooltip text="Employees currently assigned to a custom permission role" />
+                  </span>
+                  <h2 className={styles.cardValue}>
+                    {totalMembersAssigned} / {users.length}
+                  </h2>
+                </div>
+                <Users size={34} color="#34D399" />
+              </div>
+            </div>
+
+            {filteredRoles.length === 0 ? (
+              <div className={styles.emptyState}>
+                <h3>No roles found</h3>
+                <p>Create a new role to start organizing permissions across your team.</p>
+              </div>
+            ) : (
+              <div className={styles.grid}>
+                {filteredRoles.map((role) => {
+                  const assignedCount = users.filter(
+                    (u) => String(u.roleid) === String(role._id)
+                  ).length;
+
+                  return (
+                    <div className={styles.card1} key={role._id}>
+                      <div className={styles.cardTop}>
+                        <h3>{role.rolename}</h3>
+                        <div className={styles.roleActions}>
+                          <Pencil
+                            className={styles.editIcon}
+                            size={17}
+                            onClick={() => handleOpenEdit(role)}
+                            title="Edit Role"
+                          />
+                          <Trash2
+                            className={styles.deleteIcon}
+                            size={17}
+                            onClick={() => setConfirmRole(role)}
+                            title="Delete Role"
+                          />
+                        </div>
+                      </div>
+
+                      <p className={styles.roleDesc}>{role.details}</p>
+
+                      <div className={styles.cardBottom}>
+                        <span>{assignedCount} Assigned User(s)</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
       </div>
 
-      {/* CREATE MODAL */}
+      {/* CREATE ROLE MODAL */}
       {showModal && (
-        <div className={styles.overlay}>
-          <div className={styles.modal}>
+        <div
+          className={styles.overlay}
+          onClick={() => !submitting && setShowModal(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            className={styles.modal}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleCreate}
+          >
             <h2>Create New Role</h2>
-            <label className={styles.label}>Role Name</label>
+            <div className={styles.horizontalLine} />
+
+            <label className={styles.label}>Role Name *</label>
             <input
-              className={styles.roleinput}
+              className={styles.roleinputFull}
               value={roleName}
               onChange={(e) => setRoleName(e.target.value)}
+              placeholder="e.g. Engineering Lead"
+              required
             />
-            <label className={styles.label}>Description</label>
+
+            <label className={styles.label}>Description &amp; Scope *</label>
             <textarea
               className={styles.textarea}
               value={details}
               onChange={(e) => setDetails(e.target.value)}
+              placeholder="Responsibilities and access scope for this role..."
+              required
             />
+
             <div className={styles.btnRow}>
               <button
+                type="button"
                 className={styles.cancelBtn}
                 onClick={() => setShowModal(false)}
+                disabled={submitting}
               >
                 Cancel
               </button>
               <button
+                type="submit"
                 className={styles.createBtn1}
                 disabled={submitting}
-                onClick={handlecreate}
               >
-                {submitting ? "Creating..." : "Create role"}
+                {submitting ? "Creating..." : "Create Role"}
               </button>
             </div>
-          </div>
+          </form>
         </div>
       )}
 
-      {/* EDIT MODAL */}
+      {/* EDIT ROLE MODAL */}
       {editModal && (
-        <div className={styles.overlay}>
-          <div className={styles.updateModal}>
+        <div
+          className={styles.overlay}
+          onClick={() => !submitting && setEditModal(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            className={styles.updateModal}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleUpdate}
+          >
             <div className={styles.modalHeader}>
-            <h2>Update Role</h2>
-            <button className={styles.deleteBtn} onClick={()=>handledelete(roleid)}>Delete</button>
+              <h2>Update Role</h2>
+              <button
+                type="button"
+                className={styles.deleteBtn}
+                onClick={() =>
+                  setConfirmRole({ _id: roleid, rolename: eroleName || "this role" })
+                }
+              >
+                <Trash2 size={14} /> Delete
+              </button>
             </div>
 
-            <label className={styles.label}>Role Name</label>
+            <label className={styles.label}>Role Name *</label>
             <input
-              className={styles.roleinput}
+              className={styles.roleinputFull}
               value={eroleName}
-              onChange={(e) => seteRoleName(e.target.value)}
+              onChange={(e) => setEroleName(e.target.value)}
+              required
             />
 
             <label className={styles.label}>Description</label>
             <textarea
               className={styles.textarea}
               value={edetails}
-              onChange={(e) => seteDetails(e.target.value)}
+              onChange={(e) => setEdetails(e.target.value)}
             />
 
-            <label className={styles.label}>All users</label>
+            <div className={styles.userListHead}>
+              <label className={styles.label}>
+                Assign Team Members ({selectedUsers.length} selected)
+              </label>
+              <input
+                type="text"
+                className={styles.miniSearch}
+                placeholder="Filter employees..."
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+              />
+            </div>
 
-            {loadingUsers ? (
-              <p>Loading users...</p>
-            ) : (
-              <div className={styles.userList}>
-                {users
-                  .filter((u) => u.roleid === roleid)
-                  .map((user) => (
-                    <div className={styles.userCard} key={user._id}>
-                      <input
-                        type="checkbox"
-                        checked={selectedUsers.includes(user._id)}
-                        onChange={() => toggleUser(user._id)}
-                      />
-                      <div>
-                        <strong>{user.name}</strong>
-                        <p>{user.designation?.name || ""}</p>
-                      </div>
+            <div className={styles.userList}>
+              {editableUsersList.map((u) => {
+                const checked = selectedUsers.includes(String(u._id));
+                return (
+                  <label className={styles.userCard} key={u._id}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleUser(u._id)}
+                    />
+                    <div>
+                      <strong>{u.name}</strong>
+                      <p>{u.role || u?.designation?.name || "Employee"}</p>
                     </div>
-                  ))}
-              </div>
-            )}
+                  </label>
+                );
+              })}
+            </div>
 
             <div className={styles.btnRow}>
               <button
-                className={styles.createBtn1}
-                disabled={submitting}
-                onClick={handleupdate}
-              >
-                {submitting ? "Updating..." : "Update Role"}
-              </button>
-              <button
+                type="button"
                 className={styles.cancelBtn}
                 onClick={() => setEditModal(false)}
+                disabled={submitting}
               >
                 Cancel
               </button>
+              <button
+                type="submit"
+                className={styles.createBtn1}
+                disabled={submitting}
+              >
+                {submitting ? "Updating..." : "Update Role"}
+              </button>
             </div>
-          </div>
+          </form>
         </div>
       )}
 
@@ -362,7 +446,17 @@ const Rolepage = () => {
           roles={roles}
         />
       )}
-    </>
+
+      <ConfirmModal
+        open={Boolean(confirmRole)}
+        title="Delete Role"
+        message={`Delete role "${confirmRole?.rolename}"? Assigned employees will have their role unlinked.`}
+        confirmLabel="Delete Role"
+        loading={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => !deleting && setConfirmRole(null)}
+      />
+    </div>
   );
 };
 

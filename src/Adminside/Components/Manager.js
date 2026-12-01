@@ -1,657 +1,613 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import styles from "../CSS/manager.module.css";
 import {
   Search,
-  Filter,
   Users,
   UserRoundCog,
   FolderOpen,
   MoreVertical,
   ChevronRight,
   ChevronLeft,
-  User,
-  X
+  X,
+  RefreshCw,
+  UserMinus,
+  Eye,
 } from "lucide-react";
-import { toast } from 'react-toastify';
-import axios from "axios";
-import { API_URL } from "../../config";
+import { useNavigate } from "react-router-dom";
+import { useAdminData, useAdminResources } from "../context/AdminDataContext";
+import {
+  apiClient,
+  extractResponsePayload,
+  getInitials,
+  getUserEmail,
+  notifyError,
+  notifySuccess,
+} from "../utils/apiClient";
+import { KpiRowSkeleton, TableSkeleton } from "./AdminSkeleton";
+import ConfirmModal from "./ConfirmModal";
 
 export default function Manager() {
+  const navigate = useNavigate();
 
-  const [search,setSearch] = useState("");
-  const[overlay,setOverlay]=useState("")
-  const [projects, setprojects] = useState([]);
-    const [employees, setEmployees] = useState([]);
-    const[selected,setSelected]=useState()
-    const[selectedproject,setSelectedproject]=useState()
-    const[employee,setemployee]=useState()
-    const[reporting,setreporting]=useState()
-   const[loading,setLoading]=useState("false")
+  const [search, setSearch] = useState("");
+  const [overlay, setOverlay] = useState("");
+  const [selectedManager, setSelectedManager] = useState(null);
+  const [employeeId, setEmployeeId] = useState("");
+  const [reportingManagerId, setReportingManagerId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [demoteTarget, setDemoteTarget] = useState(null);
+  const [demoting, setDemoting] = useState(false);
+  const [openMenuId, setOpenMenuId] = useState(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const perPage = 8;
 
-    useEffect(() => {
-        axios.get(`${API_URL}admin/getalluser`, { withCredentials: true })
-          .then(res => setEmployees(res.data.message || []));
-      }, []);
+  const { upsertResourceItem } = useAdminData();
+  const { data, isLoading, isRefreshing, refresh } = useAdminResources([
+    "employees",
+    "projects",
+  ]);
 
-     useEffect(() => {
-    axios.get(`${API_URL}admin/getallproject`)
-      .then(res => setprojects(res.data.message || []));
-  }, []);
+  const employees = Array.isArray(data.employees) ? data.employees : [];
+  const projects = Array.isArray(data.projects) ? data.projects : [];
 
-  const handeladdu=async()=>{
-    try {
-      setLoading(true)
-      const response = await axios.put(`${API_URL}admin/updateemployee`,{
-        id:employee,
-        manager:reporting
-      },{withCredentials:true})
-    
-      toast.success("Manager Assigned Successfully")
-      setreporting()
-      setemployee()
-      setOverlay("")
-    } catch (error) {
-      console.log("Something went wrong",error)
-      toast.success("Manager Cannot be Assigned")
-    }finally{
-      setLoading(false)
+  const managers = useMemo(
+    () => employees.filter((f) => f?.designation?.name === "Manager"),
+    [employees]
+  );
+
+  const filteredManagers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return managers;
+    return managers.filter((m) => {
+      const email = getUserEmail(m).toLowerCase();
+      return (
+        m.name?.toLowerCase().includes(q) ||
+        email.includes(q) ||
+        m.department?.toLowerCase().includes(q)
+      );
+    });
+  }, [managers, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredManagers.length / perPage));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedManagers = filteredManagers.slice(
+    (safePage - 1) * perPage,
+    safePage * perPage
+  );
+
+  const handleAssignManager = async (e) => {
+    e?.preventDefault?.();
+    if (!employeeId || !reportingManagerId) {
+      notifyError("Please select both an employee and a reporting manager");
+      return;
     }
-  }
 
+    try {
+      setSaving(true);
+      const res = await apiClient.put("admin/updateemployee", {
+        id: employeeId,
+        manager: reportingManagerId,
+      });
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("employees", updated);
+      }
+      notifySuccess("Reporting manager mapped successfully");
+      setEmployeeId("");
+      setReportingManagerId("");
+      setOverlay("");
+    } catch (error) {
+      notifyError(error, "Could not assign manager");
+    } finally {
+      setSaving(false);
+    }
+  };
 
- const managers = employees.filter((f)=>f?.designation?.name === "Manager")
+  const handleUnassignMember = async (memberId) => {
+    try {
+      const res = await apiClient.put("admin/updateemployee", {
+        id: memberId,
+        manager: null,
+      });
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("employees", updated);
+      }
+      notifySuccess("Member removed from manager");
+    } catch (error) {
+      notifyError(error, "Failed to update reporting line");
+    }
+  };
 
-  const teams = [
-  {
-    name: "Engineering Team",
-    members: 10,
-  },
-  {
-    name: "Designing Team",
-    members: 10,
-  },
-  {
-    name: "Marketing Team",
-    members: 10,
-  },
-];
+  const handleConfirmDemote = async () => {
+    if (!demoteTarget?._id) return;
+    try {
+      setDemoting(true);
+      const res = await apiClient.put("admin/updateemployee", {
+        id: demoteTarget._id,
+        designation: "Employee",
+      });
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("employees", updated);
+      }
+      notifySuccess(`${demoteTarget.name} moved to Employee designation`);
+      setDemoteTarget(null);
+    } catch (error) {
+      notifyError(error, "Failed to update manager designation");
+    } finally {
+      setDemoting(false);
+    }
+  };
 
-  const filteredManagers = useMemo(()=>{
+  const selectedManagerMembers = useMemo(() => {
+    if (!selectedManager?._id) return [];
+    return employees.filter(
+      (e) => String(e.managerAssigned) === String(selectedManager._id)
+    );
+  }, [employees, selectedManager]);
 
-      return managers.filter(manager=>
-      manager.name
-      .toLowerCase()
-      .includes(search.toLowerCase()));
+  const selectedManagerProjects = useMemo(() => {
+    if (!selectedManager?._id) return [];
+    return projects.filter(
+      (p) => String(p.manager) === String(selectedManager._id)
+    );
+  }, [projects, selectedManager]);
 
-  },[search]);
+  const mappedEmployeesCount = useMemo(
+    () => employees.filter((e) => Boolean(e.managerAssigned)).length,
+    [employees]
+  );
 
   return (
-<>
-<div className={styles.container}>
-
-<div className={styles.header}>
-
-<div>
-
-<h1>Manager Mapping</h1>
-
-<p>
-Assign or update reporting managers and view team hierarchy
-</p>
-
-</div>
-
-<button className={styles.assignBtn} onClick={()=>setOverlay('assignmanager')}>
-Assign New Manager
-</button>
-
-</div>
-
-<div className={styles.kpiGrid}>
-
-<div className={styles.kpiCard}>
-
-<div className={styles.kpiTop}>
-
-<span>Total Managers</span>
-
-<UserRoundCog size={20}/>
-
-</div>
-
-<h2>{managers.length}</h2>
-
-</div>
-
-<div className={styles.kpiCard}>
-
-<div className={styles.kpiTop}>
-
-<span>Total Member</span>
-
-<Users size={20}/>
-
-</div>
-
-<h2>{employees.length}</h2>
-
-</div>
-
-<div className={styles.kpiCard}>
-
-<div className={styles.kpiTop}>
-
-<span>Total Projects</span>
-
-<FolderOpen size={20}/>
-
-</div>
-
-<h2>{projects.length}</h2>
-
-</div>
-
-</div>
-
-<div className={styles.tableWrapper}>
-
-<div className={styles.toolbar}>
-
-<div className={styles.searchBox}>
-
-<Search size={18}/>
-
-<input
-placeholder="Search Employees"
-value={search}
-onChange={(e)=>setSearch(e.target.value)}
-/>
-
-</div>
-
-<button className={styles.filterBtn}>
-
-<Filter size={15}/>
-
-Filters
-
-</button>
-
-</div>
-<div className={styles.desktopview}>
-<table className={styles.table}>
-
-<thead>
-
-<tr>
-
-<th>Managers</th>
-
-<th>Projects</th>
-
-<th>Members</th>
-
-<th>Action</th>
-
-</tr>
-
-</thead>
-
-<tbody>
-
-{
-managers.map((manager)=>{
-
-  const project = projects.filter((p)=>p.manager === manager._id)
-  const members = employees.filter((m)=>m.managerAssigned === manager._id)
-  return(
-    <tr key={manager.id}>
-
-<td>
-
-<div className={styles.managerCell}>
-
-<div className={styles.avatar}>
-M
-</div>
-
-<span>{manager.name}</span>
-
-</div>
-
-</td>
-
-<td>
-
-{project.length}
-
-</td>
-
-<td>
-
-{members.length}
-
-</td>
-
-<td>
-
-
-<button className={styles.actionBtn}>
-
-<MoreVertical size={18} onClick={()=>{setOverlay((prev) => (prev === `dropdown${manager._id}` ? "" : `dropdown${manager._id}`))}
-}/>
-<div className={overlay === `dropdown${manager._id}` ?styles.dropdown :styles.none}>
-   <span className ={styles.first} onClick={()=>{setSelectedproject(project)
-    setSelected(manager)
-    setOverlay("managerdetails")}}>Change Manager</span>
-   <span className ={styles.second}>Remove from Manager</span>
-</div>
-
-</button>
-</td>
-
-</tr>
-  )})
-}
-
-</tbody>
-
-</table>
-</div>
-<div className={styles.mobileView}>
-  {managers.map((manager) => {
-    const initials = manager.name
-      .split(" ")
-      .map((n) => n[0])
-      .join("");
-
-    const project = projects.filter((p)=>p.manager === manager._id)
-  const members = employees.filter((m)=>m.managerAssigned === manager._id)
-
-    return (
-      <div className={styles.employeeCard} key={manager._id}>
-        {/* Top */}
-
-        <div className={styles.cardTop}>
-          <div className={styles.avatar}>
-            {initials}
-          </div>
-
-          <div className={styles.cardUser}>
-            <h3>{manager?.name}</h3>
-            <p>{manager?.email}</p>
-          </div>
+    <div className={styles.container}>
+      <div className={styles.header}>
+        <div>
+          <h1>Manager Mapping</h1>
+          <p>Assign or update reporting managers and inspect team hierarchy</p>
         </div>
 
-        <div className={styles.cardDivider}></div>
-
-        {/* Details */}
-
-        <div className={styles.cardGrid}>
-           <div>
-            <span className={styles.cardLabel}>Projects</span>
-            <h4>{project.length}</h4>
-          </div>
-          <div>
-            <span className={styles.cardLabel}>Teams</span>
-            <h4>{members?.length || "NA"}</h4>
-          </div>
-           <div>
-            <span className={styles.cardLabel}>Action</span>
-             <button className={styles.actionBtn}>
-
-<MoreVertical size={18} onClick={()=>{setOverlay((prev) => (prev === `dropdown${manager._id}` ? "" : `dropdown${manager._id}`))}
-}/>
-<div className={overlay === `dropdown${manager._id}` ?styles.dropdown :styles.none}>
-   <span className ={styles.first} onClick={()=>{setSelectedproject(project)
-    setSelected(manager)
-    setOverlay("managerdetails")}}>Change Manager</span>
-   <span className ={styles.second}>Remove from Manager</span>
-</div>
-
-</button>
-          </div>
-
-        
-
-         
-
-          {/* <div>
-            <span
-              className={`${styles.mobileStatus} ${
-                emp?.onboarding?.status === "Completed"
-                  ? styles.active
-                  : styles.inactive
-              }`}
-            >
-              {emp?.onboarding?.status || "NA"}
-            </span>
-          </div> */}
+        <div className={styles.headerActions}>
+          <button
+            type="button"
+            className={styles.syncBtn}
+            onClick={refresh}
+            disabled={isRefreshing}
+          >
+            <RefreshCw size={15} className={isRefreshing ? styles.spin : ""} />
+            {isRefreshing ? "Syncing..." : "Refresh"}
+          </button>
+          <button
+            type="button"
+            className={styles.assignBtn}
+            onClick={() => setOverlay("assignmanager")}
+          >
+            Assign Manager
+          </button>
         </div>
       </div>
-    );
-  })}
-</div>
 
-
-<div className={styles.pagination}>
-
-<p>
-
-Showing 1-6 of 20
-
-</p>
-
-<div className={styles.pageButtons}>
-
-<button>{"<"}</button>
-
-<button className={styles.activePage}>
-1
-</button>
-
-<button>
-2
-</button>
-
-<button>
-3
-</button>
-
-<span>......</span>
-
-<button>
-6
-</button>
-
-<button>{">"}</button>
-
-</div>
-
-</div>
-
-</div>
-
-</div>
-
-{overlay==="managerdetails"&&(
-   <div className={styles.overlay} onClick={() => setOverlay(false)}>
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-        {/* Header */}
-
-        <div className={styles.header}>
-          <div className={styles.leftHeader}>
-            <div className={styles.avatarWrapper}>
-              <div className={styles.avatar1}>M</div>
-              <span className={selected?.deleted === false?styles.online:styles.offline}></span>
+      {isLoading ? (
+        <div className={styles.skeletonStack}>
+          <KpiRowSkeleton count={3} />
+          <TableSkeleton rows={5} cols={4} />
+        </div>
+      ) : (
+        <>
+          <div className={styles.kpiGrid}>
+            <div className={styles.kpiCard}>
+              <div className={styles.kpiTop}>
+                <span>Total Managers</span>
+                <UserRoundCog size={20} />
+              </div>
+              <h2>{managers.length}</h2>
             </div>
 
-            <div>
-              <div className={styles.titleRow}>
-                <h1>{selected?.name}</h1>
-
-                <span className={selected?.deleted === false?styles.activeBadge:styles.inactiveBadge}>{selected?.deleted === false?'Active':'Inactive'}</span>
+            <div className={styles.kpiCard}>
+              <div className={styles.kpiTop}>
+                <span>Mapped Team Members</span>
+                <Users size={20} />
               </div>
+              <h2>
+                {mappedEmployeesCount} / {employees.length}
+              </h2>
+            </div>
 
-              {/* <p>Reports to Senior Manager</p> */}
+            <div className={styles.kpiCard}>
+              <div className={styles.kpiTop}>
+                <span>Active Projects</span>
+                <FolderOpen size={20} />
+              </div>
+              <h2>{projects.length}</h2>
             </div>
           </div>
-{/* 
-          <button className={styles.editBtn}>
-            Edit Manager
-          </button> */}
-        </div>
 
-        {/* Cards */}
-
-        <div className={styles.cardsGrid}>
-          {/* Teams */}
-
-          {/* <div className={styles.card}>
-            <div className={styles.cardHeader}>
-              Teams
+          <div className={styles.tableWrapper}>
+            <div className={styles.toolbar}>
+              <div className={styles.searchBox}>
+                <Search size={18} />
+                <input
+                  placeholder="Search managers by name, email or department..."
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                />
+              </div>
             </div>
 
-            {teams.map((team, index) => (
-              <div
-                key={index}
-                className={styles.cardRow}
-              >
-                <span>{team.name}</span>
-
-                <div className={styles.memberCount}>
-                  <Users size={17} />
-
-                  {team.members}
-                </div>
+            {filteredManagers.length === 0 ? (
+              <div className={styles.emptyState}>
+                <h3>No managers found</h3>
+                <p>
+                  {search
+                    ? "No managers match your current search filter."
+                    : "Promote any team member to Manager designation in Employees to view them here."}
+                </p>
               </div>
-            ))}
-          </div> */}
+            ) : (
+              <>
+                <div className={styles.desktopview}>
+                  <table className={styles.table}>
+                    <thead>
+                      <tr>
+                        <th>Manager</th>
+                        <th>Projects Led</th>
+                        <th>Direct Reports</th>
+                        <th>Department</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {paginatedManagers.map((manager) => {
+                        const mgrProjects = projects.filter(
+                          (p) => String(p.manager) === String(manager._id)
+                        );
+                        const members = employees.filter(
+                          (m) => String(m.managerAssigned) === String(manager._id)
+                        );
 
-          {/* Projects */}
-
-          <div className={styles.card}>
-            <div className={styles.cardHeader}>
-              Projects
-            </div>
-             
-            {selectedproject.map((project, index) => {
-              console.log(selectedproject)
-              return (
-              <div
-                key={index}
-                className={styles.cardRow}
-              >
-                <div>
-                  <h3>{project?.projectname}</h3>
-
-                 <small>
-  Due: {new Date(project?.timeline?.endDate).toLocaleString()}
-</small>
+                        return (
+                          <tr key={manager._id}>
+                            <td>
+                              <div
+                                className={styles.managerCell}
+                                onClick={() => {
+                                  setSelectedManager(manager);
+                                  setOverlay("managerdetails");
+                                }}
+                                style={{ cursor: "pointer" }}
+                              >
+                                <div className={styles.avatar}>
+                                  {getInitials(manager.name)}
+                                </div>
+                                <div>
+                                  <span>{manager.name}</span>
+                                  <small className={styles.subMail}>
+                                    {getUserEmail(manager)}
+                                  </small>
+                                </div>
+                              </div>
+                            </td>
+                            <td>{mgrProjects.length}</td>
+                            <td>{members.length}</td>
+                            <td>{manager.department || "General"}</td>
+                            <td>
+                              <div className={styles.actionRow}>
+                                <button
+                                  type="button"
+                                  className={styles.smallActionBtn}
+                                  onClick={() => {
+                                    setSelectedManager(manager);
+                                    setOverlay("managerdetails");
+                                  }}
+                                >
+                                  <Eye size={14} /> Team ({members.length})
+                                </button>
+                                <button
+                                  type="button"
+                                  className={styles.smallActionBtn}
+                                  onClick={() => navigate(`/employees/${manager._id}`)}
+                                >
+                                  Profile
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`${styles.smallActionBtn} ${styles.dangerSmallBtn}`}
+                                  onClick={() => setDemoteTarget(manager)}
+                                  title="Demote Manager designation"
+                                >
+                                  <UserMinus size={14} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
 
-                <div className={styles.memberCount}>
-                  <User size={17} />
+                <div className={styles.mobileView}>
+                  {paginatedManagers.map((manager) => {
+                    const mgrProjects = projects.filter(
+                      (p) => String(p.manager) === String(manager._id)
+                    );
+                    const members = employees.filter(
+                      (m) => String(m.managerAssigned) === String(manager._id)
+                    );
 
-                  {project?.team?.assignedMembers?.length}
+                    return (
+                      <div className={styles.employeeCard} key={manager._id}>
+                        <div className={styles.mobileHead}>
+                          <div className={styles.cardTop}>
+                            <div className={styles.avatar}>
+                              {getInitials(manager.name)}
+                            </div>
+                            <div className={styles.cardUser}>
+                              <h3>{manager.name}</h3>
+                              <p>{getUserEmail(manager)}</p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className={styles.iconBtn}
+                            onClick={() =>
+                              setOpenMenuId(
+                                openMenuId === manager._id ? null : manager._id
+                              )
+                            }
+                          >
+                            <MoreVertical size={16} />
+                          </button>
+                        </div>
+
+                        {openMenuId === manager._id && (
+                          <div className={styles.mobileActionBar}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setSelectedManager(manager);
+                                setOverlay("managerdetails");
+                              }}
+                            >
+                              Inspect Team
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/employees/${manager._id}`)}
+                            >
+                              View Profile
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.dangerText}
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setDemoteTarget(manager);
+                              }}
+                            >
+                              Remove Role
+                            </button>
+                          </div>
+                        )}
+
+                        <div className={styles.cardDivider} />
+
+                        <div className={styles.cardGrid}>
+                          <div>
+                            <span className={styles.cardLabel}>Projects</span>
+                            <h4>{mgrProjects.length}</h4>
+                          </div>
+                          <div>
+                            <span className={styles.cardLabel}>Members</span>
+                            <h4>{members.length}</h4>
+                          </div>
+                          <div>
+                            <span className={styles.cardLabel}>Department</span>
+                            <h4>{manager.department || "General"}</h4>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              </div>
-)})}
+
+                <div className={styles.pagination}>
+                  <span>
+                    Showing {(safePage - 1) * perPage + 1}–
+                    {Math.min(safePage * perPage, filteredManagers.length)} of{" "}
+                    {filteredManagers.length}
+                  </span>
+                  <div className={styles.pagebtns1}>
+                    <button
+                      type="button"
+                      disabled={safePage === 1}
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    >
+                      <ChevronLeft size={16} />
+                    </button>
+                    {Array.from({ length: totalPages }, (_, i) => i + 1)
+                      .slice(
+                        Math.max(0, safePage - 2),
+                        Math.min(totalPages, safePage + 2)
+                      )
+                      .map((page) => (
+                        <button
+                          type="button"
+                          key={page}
+                          className={
+                            safePage === page ? styles.activePageBtn : ""
+                          }
+                          onClick={() => setCurrentPage(page)}
+                        >
+                          {page}
+                        </button>
+                      ))}
+                    <button
+                      type="button"
+                      disabled={safePage === totalPages}
+                      onClick={() =>
+                        setCurrentPage((p) => Math.min(totalPages, p + 1))
+                      }
+                    >
+                      <ChevronRight size={16} />
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
-        </div>
+        </>
+      )}
 
-        {/* Table */}
-
-        <div className={styles.tableCard}>
-          <table>
-            <thead>
-              <tr>
-                <th>Members</th>
-                <th>Team</th>
-                <th>Tasks</th>
-                <th>Status</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-
-      <tbody>
-  {selectedproject.flatMap((project) =>
-    (project.team?.assignedMembers || []).map((assigned) => {
-      const member = employees.find(
-        (emp) => emp._id === assigned.userId
-      );
-
-      if (!member) return null;
-
-      return (
-        <tr key={assigned._id}>
-          <td>
-            <div className={styles.memberCell}>
-              <div className={styles.memberAvatar}>
-                {member.name?.charAt(0)}
-              </div>
-
-              <span>{member.name}</span>
-            </div>
-          </td>
-
-          <td>{member?.role}</td>
-
-          <td>{member.Tasks?.length || 0}</td>
-
-          <td>
-            <span
-              className={`${styles.status} ${
-                styles[member.status?.toLowerCase()]
-              }`}
+      {/* ASSIGN MANAGER MODAL */}
+      {overlay === "assignmanager" && (
+        <div className={styles.overlay1} onClick={() => !saving && setOverlay("")}>
+          <form
+            className={styles.modal1}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleAssignManager}
+          >
+            <button
+              type="button"
+              className={styles.closeBtn}
+              onClick={() => !saving && setOverlay("")}
             >
-              {member.status}
-            </span>
-          </td>
+              <X size={24} />
+            </button>
 
-          <td>
-            <MoreVertical
-              size={18}
-              className={styles.more}
-            />
-          </td>
-        </tr>
-      );
-    })
-  )}
-</tbody>
-          </table>
+            <div className={styles.header1}>
+              <h2>Assign Manager</h2>
+              <p>Map an employee to a reporting manager</p>
+            </div>
 
-          <div className={styles.footer}>
-            <span>
-              Showing 1-4 of 24
-            </span>
+            <div className={styles.fullField}>
+              <label>
+                Select Employee <span>*</span>
+              </label>
+              <select
+                value={employeeId}
+                onChange={(e) => setEmployeeId(e.target.value)}
+                required
+              >
+                <option value="">Select Employee</option>
+                {employees.map((e) => (
+                  <option key={e._id} value={e._id}>
+                    {e.name} ({e.role || e?.designation?.name || "Employee"})
+                  </option>
+                ))}
+              </select>
+            </div>
 
-            <div className={styles.pagination}>
-              <button>
-                <ChevronLeft size={18} />
+            <div className={styles.fullField}>
+              <label>
+                Select Manager <span>*</span>
+              </label>
+              <select
+                value={reportingManagerId}
+                onChange={(e) => setReportingManagerId(e.target.value)}
+                required
+              >
+                <option value="">Select Manager</option>
+                {managers.map((m) => (
+                  <option key={m._id} value={m._id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className={styles.footer}>
+              <p>
+                <span>*</span> Required fields
+              </p>
+              <button type="submit" className={styles.addBtn} disabled={saving}>
+                {saving ? "Saving..." : "Assign Manager"}
               </button>
+            </div>
+          </form>
+        </div>
+      )}
 
+      {/* MANAGER TEAM DETAILS MODAL */}
+      {overlay === "managerdetails" && selectedManager && (
+        <div className={styles.overlay1} onClick={() => setOverlay("")}>
+          <div className={styles.modal1} onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className={styles.closeBtn}
+              onClick={() => setOverlay("")}
+            >
+              <X size={24} />
+            </button>
+
+            <div className={styles.header1}>
+              <h2>{selectedManager.name}&apos;s Team</h2>
+              <p>
+                {selectedManagerMembers.length} direct reports ·{" "}
+                {selectedManagerProjects.length} owned projects
+              </p>
+            </div>
+
+            <div className={styles.teamInspectList}>
+              {selectedManagerMembers.length === 0 ? (
+                <p className={styles.emptyTeamMsg}>
+                  No employees currently report to {selectedManager.name}.
+                </p>
+              ) : (
+                selectedManagerMembers.map((mem) => (
+                  <div key={mem._id} className={styles.teamInspectRow}>
+                    <div
+                      className={styles.teamInspectUser}
+                      onClick={() => navigate(`/employees/${mem._id}`)}
+                    >
+                      <div className={styles.avatar}>{getInitials(mem.name)}</div>
+                      <div>
+                        <strong>{mem.name}</strong>
+                        <span>{mem.role || getUserEmail(mem)}</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className={`${styles.smallActionBtn} ${styles.dangerSmallBtn}`}
+                      onClick={() => handleUnassignMember(mem._id)}
+                    >
+                      Unassign
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className={styles.footer}>
+              <p />
               <button
-                className={styles.activePage}
+                type="button"
+                className={styles.addBtn}
+                onClick={() => {
+                  setReportingManagerId(selectedManager._id);
+                  setOverlay("assignmanager");
+                }}
               >
-                1
-              </button>
-
-              <button>2</button>
-
-              <button>3</button>
-
-              <span>......</span>
-
-              <button>5</button>
-
-              <button>
-                <ChevronRight size={18} />
+                + Add Direct Report
               </button>
             </div>
           </div>
         </div>
-      </div>
+      )}
+
+      <ConfirmModal
+        open={Boolean(demoteTarget)}
+        title="Remove Manager Role"
+        message={`Change ${demoteTarget?.name}'s designation from Manager back to Employee?`}
+        confirmLabel="Remove Manager Role"
+        loading={demoting}
+        onConfirm={handleConfirmDemote}
+        onCancel={() => !demoting && setDemoteTarget(null)}
+      />
     </div>
-)}
-
-{overlay==="assignmanager" && (
-  <div
-    className={styles.overlay1}
-    onClick={() => setOverlay(false)}
-  >
-    <div
-      className={styles.modal1}
-      onClick={(e) => e.stopPropagation()}
-    >
-      {/* Close */}
-
-      <button
-        className={styles.closeBtn}
-        onClick={() => setOverlay(false)}
-      >
-        <X size={28} strokeWidth={2} />
-      </button>
-
-      {/* Header */}
-
-      <div className={styles.header1}>
-        <h2>Assign Manager</h2>
-
-        <p>
-          Choose how you'd like to assign a manager
-        </p>
-      </div>
-
-      {/* Role */}
-
-      <div className={styles.fullField}>
-        <label>
-          Select Employee <span>*</span>
-        </label>
-           <select
-            value={employee}
-            onChange={(e) =>
-              setemployee(e.target.value)
-            }
-          >
-             <option value="">
-              Select
-            </option>
-            {employees.map((e)=>{
-              return (
-                  <option key={e._id} value={e._id}>{e?.name}</option>
-              )
-            })}
-          </select>
-        
-      </div>
-
-       <div className={styles.fullField}>
-        <label>
-          Select Manager <span>*</span>
-        </label>
-           <select
-            value={reporting}
-            onChange={(e) =>
-              setreporting(e.target.value)
-            }
-          >
-             <option value="">
-              Select
-            </option>
-            {managers.map((e)=>{
-              return (
-                  <option key={e._id} value={e._id}>{e?.name}</option>
-              )
-            })}
-          </select>
-        
-      </div>
-
-      {/* Footer */}
-
-      <div className={styles.footer}>
-        <p>
-          <span>*</span> Required fields
-        </p>
-
-        <button
-          className={styles.addBtn}
-          onClick={handeladdu}
-        >
-          {loading=== true
-            ? "Assigning..."
-            : "Assign Manager"}
-        </button>
-      </div>
-    </div>
-  </div>
-)}
-
-</>
-
-);
-
+  );
 }

@@ -1,38 +1,75 @@
-import { useState } from 'react';
+import { useState } from "react";
 import styles from "../CSS/Login.module.css";
-import axios from "axios"
-import { useNavigate } from "react-router"
-import { User, Lock, ArrowRight, Eye, EyeOff } from "lucide-react";
-import { toast } from "react-toastify"
-import { API_URL } from "../../config";
-
+import { useNavigate } from "react-router-dom";
+import { User, Lock, ArrowRight, Eye, EyeOff, ArrowLeft, X, ShieldAlert } from "lucide-react";
+import { useAdminData } from "../context/AdminDataContext";
+import {
+  apiClient,
+  extractResponsePayload,
+  notifyError,
+  notifySuccess,
+} from "../utils/apiClient";
 
 const Login = () => {
-  const [email, setemail] = useState("")
-  const [pass, setpass] = useState("")
-  const [showPassword, setShowPassword] = useState(false)
-  const navigate = useNavigate()
-  const [loading, setloading] = useState(false)
+  const [userid, setUserid] = useState("");
+  const [pass, setPass] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
 
-  const handlelogin = async () => {
-    try {
-      setloading(true)
-      const response = await axios.post(`${API_URL}admin/adminlogin`, {
-        userid: email,
-        password: pass
-      }, { withCredentials: true })
-      console.log(response.data.message)
-      toast.success("Login Successfull")
-      navigate("/dashboard")
-    } catch (error) {
-      toast.error("Login Unsuccessfull")
-    } finally {
-      setloading(false)
+  const navigate = useNavigate();
+  const { setResourceData, invalidate } = useAdminData();
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    if (!userid.trim() || !pass) {
+      notifyError("Please enter both User ID and Password");
+      return;
     }
-  }
+
+    try {
+      setLoading(true);
+      const response = await apiClient.post("admin/adminlogin", {
+        userid: userid.trim(),
+        password: pass,
+      });
+      const loggedInUser = extractResponsePayload(response, "message");
+      if (loggedInUser && typeof loggedInUser === "object") {
+        setResourceData("user", loggedInUser);
+      }
+      invalidate([
+        "employees",
+        "projects",
+        "tasks",
+        "attendance",
+        "reports",
+        "metrics",
+        "redflags",
+        "roles",
+        "tickets",
+        "announcements",
+        "sla",
+        "scores",
+      ]);
+      notifySuccess(`Welcome back${loggedInUser?.name ? `, ${loggedInUser.name.split(" ")[0]}` : ""}`);
+      navigate("/dashboard");
+    } catch (error) {
+      notifyError(error, "Invalid administrator credentials");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <div className={styles.loginWrapper}>
+      <button
+        type="button"
+        className={styles.backToPortal}
+        onClick={() => navigate("/")}
+      >
+        <ArrowLeft size={16} /> Portals
+      </button>
+
       <div className={styles.loginContainer}>
         <div className={styles.loginRight}>
           <div className={styles.loginFormContainer}>
@@ -49,15 +86,16 @@ const Login = () => {
               <p>Please enter your credentials to sign in</p>
             </div>
 
-            <form onSubmit={(e) => { e.preventDefault(); handlelogin() }} className={styles.loginForm}>
+            <form onSubmit={handleLogin} className={styles.loginForm}>
               <div className={styles.formGroup}>
                 <div className={styles.inputWrapper}>
                   <User size={18} className={styles.inputIcon} />
                   <input
                     type="text"
-                    placeholder="Username"
-                    value={email}
-                    onChange={(e) => setemail(e.target.value)}
+                    placeholder="Admin Username / Employee ID"
+                    value={userid}
+                    onChange={(e) => setUserid(e.target.value)}
+                    autoComplete="username"
                     required
                   />
                 </div>
@@ -70,34 +108,79 @@ const Login = () => {
                     type={showPassword ? "text" : "password"}
                     placeholder="••••••••"
                     value={pass}
-                    onChange={(e) => setpass(e.target.value)}
+                    onChange={(e) => setPass(e.target.value)}
+                    autoComplete="current-password"
                     required
                   />
                   <button
                     type="button"
                     className={styles.passwordToggle}
-                    onClick={() => setShowPassword(!showPassword)}
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
                   >
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
                 </div>
               </div>
 
-              <button type='submit' className={styles.signInBtn}>
-                {loading ? 'Signing In...' : 'Login'}
+              <button type="submit" className={styles.signInBtn} disabled={loading}>
+                {loading ? "Signing In..." : "Login"}
                 <ArrowRight size={18} />
               </button>
 
               <div className={styles.formOptions}>
-                <a href="/reset-password" className={styles.forgotPassword}>Forgot Password?</a>
+                <button
+                  type="button"
+                  className={styles.forgotPassword}
+                  onClick={() => setForgotOpen(true)}
+                >
+                  Forgot Password?
+                </button>
               </div>
             </form>
           </div>
         </div>
       </div>
-      <div className={styles.footerCopyright}>
-        Powered by NoCapCode
-      </div>
+
+      <div className={styles.footerCopyright}>Powered by NoCapCode</div>
+
+      {forgotOpen && (
+        <div
+          className={styles.modalBackdrop}
+          onClick={() => setForgotOpen(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className={styles.modalCard} onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalHead}>
+              <div className={styles.modalIcon}>
+                <ShieldAlert size={20} />
+              </div>
+              <button
+                type="button"
+                className={styles.modalClose}
+                onClick={() => setForgotOpen(false)}
+                aria-label="Close modal"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <h3>Reset Administrator Credentials</h3>
+            <p>
+              Administrator passwords require verification by infrastructure support for security
+              compliance. Reach out to your system owner or HR operations at{" "}
+              <strong>hr@nocapcode.cloud</strong> to issue a credential reset.
+            </p>
+            <button
+              type="button"
+              className={styles.signInBtn}
+              onClick={() => setForgotOpen(false)}
+            >
+              Got it
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

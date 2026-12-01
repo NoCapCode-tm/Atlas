@@ -1,27 +1,28 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useMemo, useState } from "react";
 import styles from "../CSS/Announcementpage.module.css";
-import { Calendar, Clock, Users, X } from "lucide-react";
-import axios from "axios";
-import { toast } from "react-toastify";
-import { InfoTooltip } from "./InfoTooltip";
-import { API_URL } from "../../config";
+import { Calendar, Megaphone, Plus, RefreshCw, Search, ShieldAlert, Users, X } from "lucide-react";
+import { CardGridSkeleton, KpiRowSkeleton } from "./AdminSkeleton";
+import { useAdminData, useAdminResources } from "../context/AdminDataContext";
+import {
+  apiClient,
+  extractResponsePayload,
+  formatDateTimeShort,
+  notifyError,
+  notifySuccess,
+} from "../utils/apiClient";
 
 export default function Announcementpage() {
-  // CREATE tab stat
   const [title, setTitle] = useState("");
   const [type, setType] = useState("General Announcement");
   const [message, setMessage] = useState("");
-  const [audience, setAudience] = useState("All Employees");
+  const [audienceType, setAudienceType] = useState("All Employees");
   const [priority, setPriority] = useState("High");
   const [channels, setChannels] = useState({ banner: true, email: false, push: false });
   const [scheduleLater, setScheduleLater] = useState(false);
   const [scheduledAt, setScheduledAt] = useState("");
-  const[overlay,setOverlay]=useState(false)
-  // lists from server
-  const [teams, setTeams] = useState([]); // roles
-  const [employees, setEmployees] = useState([]);
+  const [overlay, setOverlay] = useState(false);
+  const [publishing, setPublishing] = useState(false);
 
-  // overlays & selection
   const [teamsOverlayOpen, setTeamsOverlayOpen] = useState(false);
   const [peopleOverlayOpen, setPeopleOverlayOpen] = useState(false);
   const [selectedTeams, setSelectedTeams] = useState([]);
@@ -29,653 +30,549 @@ export default function Announcementpage() {
   const [teamSearch, setTeamSearch] = useState("");
   const [peopleSearch, setPeopleSearch] = useState("");
 
-  // overall UI tab
-  const [active, setActive] = useState("create"); // create | history | target
-  const [audienceType, setAudienceType] = useState("company");
-  // history (announcements)
-  const [announcements, setAnnouncements] = useState([]);
-  const [publishing, setPublishing] = useState(false);
-const [publishStep, setPublishStep] = useState("");
+  const [historySearch, setHistorySearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState("All");
 
+  const { upsertResourceItem } = useAdminData();
+  const { data, isLoading, isRefreshing, refresh } = useAdminResources([
+    "announcements",
+    "projects",
+    "employees",
+    "redflags",
+  ]);
 
-  // targeted (red flags)
-  const [redFlags, setRedFlags] = useState([]);
-  const [filteredRedFlags, setFilteredRedFlags] = useState([]);
-  const [activeTab, setActiveTab] = useState("All Issues");
-  const [selectedRecipients, setSelectedRecipients] = useState([]); // user ids selected in Target page
+  const announcements = Array.isArray(data.announcements) ? data.announcements : [];
+  const teams = Array.isArray(data.projects) ? data.projects : [];
+  const employees = Array.isArray(data.employees) ? data.employees : [];
+  const redFlags = Array.isArray(data.redflags) ? data.redflags : [];
 
-  // fetch teams and users on mount
-  useEffect(() => {
-    (async () => {
-      try {
-        const r = await axios.get(`${API_URL}admin/getallproject`);
-        if (r?.data?.message) setTeams(r.data.message);
-      } catch (e) {
-        console.log("roles fetch error", e.message);
-      }
-    })();
-
-    (async () => {
-      try {
-        const r = await axios.get(`${API_URL}admin/getalluser`, { withCredentials: true });
-        if (r?.data?.message) setEmployees(r.data.message);
-      } catch (e) {
-        console.log("users fetch error", e.message);
-      }
-    })();
-  }, []);
-
-  // fetch announcements
-  useEffect(() => {
-    (async () => {
-      try {
-        const r = await axios.get(`${API_URL}admin/getannouncements`);
-        if (r?.data?.message) setAnnouncements(r.data.message);
-      } catch (e) {
-        console.log("announcements fetch error", e.message);
-      }
-    })();
-  }, []);
-
-  // fetch today's red flags (server returns array of { _id, userId, type, severity, date })
-  useEffect(() => {
-    (async () => {
-      try {
-        const r = await axios.get(`${API_URL}admin/getredflags`, { withCredentials: true });
-        const today = new Date().toISOString().split("T")[0];
-        const todays = (r?.data?.message || []).filter((f) => {
-          const flagDate = new Date(f.date).toISOString().split("T")[0];
-          return flagDate === today;
-        });
-        setRedFlags(todays);
-      } catch (e) {
-        console.log("redflags fetch error", e.message);
-      }
-    })();
-  }, []);
-
-  // Filter counts for tabs
-  const filteredCounts = {
-    "All Issues": redFlags.length,
-    "Missed Report": redFlags.filter((f) => f.type.includes("Missed Report")).length,
-    "Low Performance": redFlags.filter((f) => f.type.includes("Low Performance")).length,
-    "Inactive User": redFlags.filter((f) => f.type.includes("Inactive User")).length,
-  };
-
-  // update filteredRedFlags when activeTab or redFlags change
-  useEffect(() => {
-    if (activeTab === "All Issues") setFilteredRedFlags(redFlags);
-    else setFilteredRedFlags(redFlags.filter((f) => {
-      if (activeTab === "Missed Report") return f.type.includes("Missed Report");
-      if (activeTab === "Low Performance") return f.type.includes("Low Performance");
-      if (activeTab === "Inactive User") return f.type.includes("Inactive User");
-      return false;
-    }));
-  }, [activeTab, redFlags]);
-
-  // helper toggles
-  // const toggleChannel = (k) => setChannels((s) => ({ ...s, [k]: !s[k] }));
-  const toggleTeamSelect = (id) => setSelectedTeams((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
-  const togglePersonSelect = (id) => setSelectedPeople((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
-  const toggleRecipientSelect = (id) => setSelectedRecipients((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
-
-  // Select All for Targeted page (only currently filtered flags)
-  const handleSelectAll = () => {
-    const ids = filteredRedFlags.map((f) => f.userId);
-    setSelectedRecipients(ids);
-  };
-
-  // publish announcement (calls API)
-  const handlePublish = async () => {
-  if (!title || !message) {
-    toast.error("Title and message required");
-    return;
-  }
-
-  const payload = {
-    title,
-    type,
-    message,
-    audience: audienceType,
-selectedTeams:
-  audienceType === "Specific Teams"
-    ? selectedTeams
-    : [],
-
-selectedPeople:
-  audienceType === "Individual Recipients"
-    ? selectedPeople
-    : [],
-    priority,
-    channels,
-    scheduledAt: scheduleLater ? scheduledAt : null,
-  };
-
-  try {
-    setPublishing(true);
-    setPublishStep("Finding users");
-
-    await new Promise(r => setTimeout(r, 700));
-    setPublishStep("Extracting mail IDs");
-
-    await new Promise(r => setTimeout(r, 700));
-    setPublishStep("Sending emails");
-
-    const r = await axios.post(
-      `${API_URL}admin/announcement`,
-      payload,
-      { withCredentials: true }
+  const toggleTeamSelect = (id) =>
+    setSelectedTeams((s) =>
+      s.includes(id) ? s.filter((x) => x !== id) : [...s, id]
     );
 
-    setPublishStep("Announcement published");
+  const togglePersonSelect = (id) =>
+    setSelectedPeople((s) =>
+      s.includes(id) ? s.filter((x) => x !== id) : [...s, id]
+    );
 
-    toast.success("Announcement Created");
+  const flaggedUserIds = useMemo(
+    () =>
+      [...new Set(redFlags.map((rf) => String(rf.userId?._id || rf.userId)).filter(Boolean))],
+    [redFlags]
+  );
 
-    setTimeout(() => {
-      setPublishing(false);
-      setPublishStep("");
+  const handlePublish = async (e) => {
+    e?.preventDefault?.();
+    if (!title.trim() || !message.trim()) {
+      notifyError("Announcement title and message are required");
+      return;
+    }
+    if (!channels.banner && !channels.email && !channels.push) {
+      notifyError("Select at least one delivery channel");
+      return;
+    }
+    if (audienceType === "Specific Teams" && selectedTeams.length === 0) {
+      notifyError("Select at least one team/project");
+      return;
+    }
+    if (audienceType === "Individual Recipients" && selectedPeople.length === 0) {
+      notifyError("Select at least one employee recipient");
+      return;
+    }
+
+    try {
+      setPublishing(true);
+      const res = await apiClient.post("admin/announcement", {
+        title: title.trim(),
+        type,
+        message: message.trim(),
+        audience: audienceType,
+        selectedTeams: audienceType === "Specific Teams" ? selectedTeams : [],
+        selectedPeople: audienceType === "Individual Recipients" ? selectedPeople : [],
+        priority,
+        channels,
+        scheduleAt: scheduleLater && scheduledAt ? scheduledAt : null,
+      });
+
+      const created = extractResponsePayload(res, "message");
+      if (created && created._id) {
+        upsertResourceItem("announcements", created, { prepend: true });
+      }
+      notifySuccess("Announcement broadcast published");
       setTitle("");
       setMessage("");
-      setAudience("All Employees");
+      setAudienceType("All Employees");
       setSelectedTeams([]);
       setSelectedPeople([]);
       setScheduleLater(false);
       setScheduledAt("");
-    }, 900);
-
-  } catch (e) {
-    setPublishing(false);
-    setPublishStep("");
-    toast.error("Could not create announcement");
-  }finally{
-    window.location.reload()
-  }
-};
-
-
-  // CSS-friendly helpers for announcements read progress (avoid NaN)
-  const getAudienceCount = (a) => {
-    const teamsCount = (a?.includeTeams || []).length;
-    const usersCount = (a?.includeUsers || []).length;
-    return Math.max(1, teamsCount + usersCount); // avoid divide-by-zero
+      setOverlay(false);
+    } catch (err) {
+      notifyError(err, "Could not publish announcement");
+    } finally {
+      setPublishing(false);
+    }
   };
 
-  // overlay filtered lists
+  const filteredAnnouncements = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    return announcements.filter((a) => {
+      const matchesSearch =
+        !q ||
+        a.title?.toLowerCase().includes(q) ||
+        a.details?.toLowerCase().includes(q) ||
+        a.scheduledby?.toLowerCase().includes(q);
+      const matchesType = typeFilter === "All" || a.type === typeFilter;
+      return matchesSearch && matchesType;
+    });
+  }, [announcements, historySearch, typeFilter]);
+
   const filteredTeams = useMemo(
-    () => teams.filter((t) => String(t?.projectname || "").toLowerCase().includes(teamSearch.toLowerCase())),
+    () =>
+      teams.filter((t) =>
+        String(t?.projectname || "")
+          .toLowerCase()
+          .includes(teamSearch.toLowerCase())
+      ),
     [teams, teamSearch]
   );
+
   const filteredPeople = useMemo(
-    () => employees.filter((u) => String(u.name || "").toLowerCase().includes(peopleSearch.toLowerCase())),
+    () =>
+      employees.filter((u) =>
+        String(u.name || "")
+          .toLowerCase()
+          .includes(peopleSearch.toLowerCase())
+      ),
     [employees, peopleSearch]
   );
 
+  const formatChannels = (a) => {
+    if (Array.isArray(a.channels) && a.channels.length > 0) {
+      return a.channels.join(", ");
+    }
+    return "Dashboard Banner";
+  };
+
   return (
-
     <div className={styles.pageWrap}>
-       <div className={styles.topcontainer}>
-              <div className={styles.topleft}>
-        <div className={styles.topleft1}>Announcement</div>
-        <div className={styles.topleft2}>
-          Manage user roles and access levels.
-        </div>
-      </div>
-              <div className={styles.topright}>
-                <div className={styles.topright1} onClick={()=>{setOverlay(true)}}>Create Announcement</div>
-              </div>
-    </div>
+      <div className={styles.pageInner}>
+        <div className={styles.topcontainer}>
+          <div className={styles.topleft}>
+            <div className={styles.topleft1}>Announcements</div>
+            <div className={styles.topleft2}>
+              Broadcast policy updates, operational alerts, and team-targeted reminders
+            </div>
+          </div>
 
-     <div className={styles.historyWrapper}>
-    <div className={styles.historyHeader}>
-      <h2>Announcement History</h2>
-      <p>
-        Create and manage company-wide communications, team updates, and
-        targeted notifications
-      </p>
-    </div>
-
-    <div className={styles.historyList}>
-      {announcements.length === 0 ? (
-        <div className={styles.emptyHistory}>
-          No announcements available.
-        </div>
-      ) : (
-        announcements.map((announcement) => {
-          const channels = [];
-
-          if (announcement.channels?.banner)
-            channels.push("Dashboard");
-          if (announcement.channels?.email)
-            channels.push("Email");
-          if (announcement.channels?.push)
-            channels.push("Push");
-
-          return (
-            <div
-              className={styles.historyCard1}
-              key={announcement._id}
+          <div className={styles.topright}>
+            <button
+              type="button"
+              className={styles.syncBtn}
+              onClick={refresh}
+              disabled={isRefreshing}
             >
-              <div className={styles.cardTop}>
-                <h3>{announcement.title}</h3>
-              </div>
-
-              <p className={styles.cardMessage}>
-                {announcement.details}
-              </p>
-
-              <div className={styles.cardBottom}>
-                <span className={styles.channelText}>
-                  <strong>Channels:</strong>{" "}
-                  {channels.length
-                    ? channels.join(", ")
-                    : "Dashboard"}
-                </span>
-
-                <span className={styles.dateText}>
-                  {new Date(
-                    announcement.createdAt
-                  ).toLocaleDateString("en-GB", {
-                    day: "2-digit",
-                    month: "short",
-                    year: "numeric",
-                  })}{" "}
-                  {new Date(
-                    announcement.createdAt
-                  ).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </span>
-              </div>
-            </div>
-          );
-        })
-      )}
-    </div>
-  </div>
-
-
-    
-    
-   
-      {publishing && (
-  <div className={styles.publishOverlay}>
-    <div className={styles.publishCard}>
-      <div className={styles.dots}>
-        <span></span>
-        <span></span>
-        <span></span>
-      </div>
-      <p className={styles.publishText}>{publishStep}...</p>
-    </div>
-  </div>
-)}
-{overlay && (
-  <div
-    className={styles.overlay}
-    onClick={() => setOverlay(false)}
-  >
-    <div
-      className={styles.broadcastModal}
-      onClick={(e) => e.stopPropagation()}
-    >
-      {/* Header */}
-
-      <div className={styles.modalHeader}>
-        <h2>Create Broadcast</h2>
-
-        <button
-          className={styles.closeBtn}
-          onClick={() => setOverlay(false)}
-        >
-          <X size={20} />
-        </button>
-      </div>
-
-      {/* Title */}
-
-      <input
-        className={styles.input}
-        placeholder="Announcement Title"
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-      />
-
-      {/* Message */}
-
-      <textarea
-        className={styles.textarea}
-        placeholder="Enter your message here"
-        value={message}
-        onChange={(e) => setMessage(e.target.value)}
-      />
-
-      {/* Communication Type */}
-
-      <select
-        className={styles.select}
-        value={type}
-        onChange={(e) => setType(e.target.value)}
-      >
-        <option>General Announcement</option>
-        <option>Important Update</option>
-        <option>Reminder</option>
-        <option>Emergency</option>
-      </select>
-
-      {/* Audience + Delivery */}
-
-      <div className={styles.doubleGrid}>
-        {/* Left */}
-
-        <div className={styles.card}>
-  <h4>Target Audience</h4>
-
-  {/* Whole Company */}
-
-  <label className={styles.checkboxRow}>
-    <input
-      type="radio"
-      name="audience"
-      checked={audienceType === "All Employees"}
-      onChange={() => {
-        setAudienceType("All Employees");
-        setAudience("All Employees");
-        setSelectedTeams([]);
-        setSelectedPeople([]);
-      }}
-    />
-
-    <span>Whole Company</span>
-  </label>
-
-  {/* Teams */}
-
-  <div
-    className={styles.selectAudienceCard}
-    onClick={() => {
-      setAudienceType("Specific Teams");
-      setAudience("Specific Teams");
-      setTeamsOverlayOpen(true);
-    }}
-  >
-    <div className={styles.selectAudienceLeft}>
-      <input
-        type="radio"
-        checked={audienceType === "Specific Teams"}
-        readOnly
-      />
-
-      <span>Teams</span>
-    </div>
-
-    <div className={styles.selectedCount}>
-      {selectedTeams.length > 0
-        ? `${selectedTeams.length} Selected`
-        : "Select"}
-    </div>
-  </div>
-
-  {/* Employees */}
-
-  <div
-    className={styles.selectAudienceCard}
-    onClick={() => {
-      setAudienceType("Individual Recipients");
-      setAudience("Individual Recipients");
-      setPeopleOverlayOpen(true);
-    }}
-  >
-    <div className={styles.selectAudienceLeft}>
-      <input
-        type="radio"
-        checked={audienceType === "Individual Recipients"}
-        readOnly
-      />
-
-      <span>Employees</span>
-    </div>
-
-    <div className={styles.selectedCount}>
-      {selectedPeople.length > 0
-        ? `${selectedPeople.length} Selected`
-        : "Select"}
-    </div>
-  </div>
-</div>
-
-        {/* Right */}
-
-        <div className={styles.card}>
-          <h4>Delivery Method</h4>
-
-          <label className={styles.checkboxRow}>
-            <input
-              type="checkbox"
-              checked={channels.banner}
-              onChange={() =>
-                setChannels((s) => ({
-                  ...s,
-                  banner: !s.banner,
-                }))
-              }
-            />
-
-            <span>Dashboard Notification</span>
-          </label>
-
-          <label className={styles.checkboxRow}>
-            <input
-              type="checkbox"
-              checked={channels.email}
-              onChange={() =>
-                setChannels((s) => ({
-                  ...s,
-                  email: !s.email,
-                }))
-              }
-            />
-
-            <span>Email Dispatch</span>
-          </label>
-
-          <label className={styles.checkboxRow}>
-            <input
-              type="checkbox"
-              checked={channels.push}
-              onChange={() =>
-                setChannels((s) => ({
-                  ...s,
-                  push: !s.push,
-                }))
-              }
-            />
-
-            <span>Push Notification</span>
-          </label>
-        </div>
-      </div>
-
-      {/* Schedule */}
-{/* 
-     <div className={styles.scheduleRow}>
-  <span>Schedule For Later</span>
-
-  <input
-    type="date"
-    className={styles.dateInput}
-    value={
-      scheduledAt
-        ? new Date(scheduledAt).toLocaleDateString("en-CA")
-        : ""
-    }
-    onChange={(e) => {
-      const current = scheduledAt
-        ? new Date(scheduledAt)
-        : new Date();
-
-      const [year, month, day] = e.target.value.split("-").map(Number);
-
-      current.setFullYear(year, month - 1, day);
-
-      setScheduledAt(current);
-      setScheduleLater(true);
-    }}
-  />
-
-  <input
-    type="time"
-    className={styles.timeInput}
-    value={
-      scheduledAt
-        ? `${String(new Date(scheduledAt).getHours()).padStart(2, "0")}:${String(
-            new Date(scheduledAt).getMinutes()
-          ).padStart(2, "0")}`
-        : ""
-    }
-    onChange={(e) => {
-      const current = scheduledAt
-        ? new Date(scheduledAt)
-        : new Date();
-
-      const [hours, minutes] = e.target.value.split(":").map(Number);
-
-      current.setHours(hours);
-      current.setMinutes(minutes);
-      current.setSeconds(0);
-      current.setMilliseconds(0);
-
-      setScheduledAt(current);
-      setScheduleLater(true);
-    }}
-  />
-</div> */}
-
-      {/* Priority */}
-
-      <div className={styles.priorityRow}>
-        <button
-          className={`${styles.priorityBtn} ${
-            priority === "Low"
-              ? styles.activePriority
-              : ""
-          }`}
-          onClick={() => setPriority("Low")}
-        >
-          Low
-        </button>
-
-        <button
-          className={`${styles.priorityBtn} ${
-            priority === "Medium"
-              ? styles.activePriority
-              : ""
-          }`}
-          onClick={() => setPriority("Medium")}
-        >
-          Medium
-        </button>
-
-        <button
-          className={`${styles.priorityBtn} ${
-            priority === "High"
-              ? styles.activePriority
-              : ""
-          }`}
-          onClick={() => setPriority("High")}
-        >
-          High
-        </button>
-      </div>
-
-      {/* Footer */}
-
-      <div className={styles.footer}>
-        <button
-          className={styles.createBtn}
-          onClick={handlePublish}
-          disabled={publishing}
-        >
-          {publishing
-            ? "Creating..."
-            : "Create New Assignment"}
-        </button>
-
-        <button
-          className={styles.draftBtn}
-          onClick={() => {
-            handlePublish()
-            toast.info("Draft Saved");
-            setOverlay(false);
-          }}
-        >
-          Save as draft
-        </button>
-      </div>
-        {teamsOverlayOpen && (
-        <div className={styles.overlay}>
-          <div className={styles.overlayCard}>
-            <div className={styles.overlayHeader}>
-              <h3>Select Teams</h3>
-              <button className={styles.iconBtn} onClick={() => setTeamsOverlayOpen(false)}><X size={16} /></button>
-            </div>
-
-            <input className={styles.overlaySearch} placeholder="Search teams..." value={teamSearch} onChange={(e) => setTeamSearch(e.target.value)} />
-
-            <div className={styles.overlayList}>
-              {filteredTeams.map((t) => (
-                <label key={t._id} className={styles.overlayItem}>
-                  <input type="checkbox" checked={selectedTeams.includes(t._id)} onChange={() => toggleTeamSelect(t._id)} />
-                  <div>{t?.projectname}</div>
-                </label>
-              ))}
-            </div>
-
-            <div className={styles.overlayFooter}>
-              <button className={styles.resetBtn} onClick={() => setSelectedTeams([])}>Clear</button>
-              <button className={styles.publishBtn} onClick={() => setTeamsOverlayOpen(false)}>Done</button>
-            </div>
+              <RefreshCw size={15} className={isRefreshing ? styles.spin : ""} />
+              {isRefreshing ? "Syncing..." : "Refresh"}
+            </button>
+            <button
+              type="button"
+              className={styles.topright1}
+              onClick={() => setOverlay(true)}
+            >
+              <Plus size={16} /> Create Announcement
+            </button>
           </div>
         </div>
-      )}
 
-     
-      {peopleOverlayOpen && (
-        <div className={styles.recipientOverlay}>
-          <div className={styles.recipientModal}>
-            <div className={styles.recipientHeader}>
-              <span>Select Recipients</span>
-              <button className={styles.closeBtn} onClick={() => setPeopleOverlayOpen(false)}>×</button>
+        {isLoading ? (
+          <div className={styles.skeletonStack}>
+            <KpiRowSkeleton count={3} />
+            <CardGridSkeleton count={6} />
+          </div>
+        ) : (
+          <>
+            <div className={styles.kpiRow}>
+              <div className={styles.kpiCard}>
+                <span>Total Broadcasts</span>
+                <strong>{announcements.length}</strong>
+              </div>
+              <div className={styles.kpiCard}>
+                <span>Active Workforce</span>
+                <strong>{employees.length}</strong>
+              </div>
+              <div className={styles.kpiCard}>
+                <span>Flagged Employees Today</span>
+                <strong>{flaggedUserIds.length}</strong>
+              </div>
             </div>
 
-            <input type="text" className={styles.searchBar} placeholder="Search people..." value={peopleSearch} onChange={(e) => setPeopleSearch(e.target.value)} />
+            <div className={styles.historyWrapper}>
+              <div className={styles.historyTopBar}>
+                <div>
+                  <h2>Announcement History</h2>
+                  <p>Delivered and scheduled broadcasts across company channels</p>
+                </div>
 
-            <div className={styles.recipientList}>
-              {filteredPeople.map((user) => (
-                <label key={user._id} className={styles.recipientRow}>
-                  <input type="checkbox" className={styles.checkBox} checked={selectedPeople.includes(user._id)} onChange={() => togglePersonSelect(user._id)} />
-                  <img src={user.profilepicture || `https://i.pravatar.cc/48?u=${user._id}`} className={styles.avatar} alt="" />
-                  <div className={styles.recipientInfo}>
-                    <div className={styles.recipientName}>{user.name}</div>
-                    <div className={styles.recipientRole}>{user.role}</div>
+                <div className={styles.historyControls}>
+                  <div className={styles.searchWrap}>
+                    <Search size={16} />
+                    <input
+                      type="text"
+                      placeholder="Search broadcasts..."
+                      value={historySearch}
+                      onChange={(e) => setHistorySearch(e.target.value)}
+                    />
                   </div>
+                  <select
+                    className={styles.typeSelect}
+                    value={typeFilter}
+                    onChange={(e) => setTypeFilter(e.target.value)}
+                  >
+                    <option value="All">All Types</option>
+                    <option value="General Announcement">General Announcement</option>
+                    <option value="Important Update">Important Update</option>
+                    <option value="Reminder">Reminder</option>
+                    <option value="Warning/Inquiry">Warning/Inquiry</option>
+                    <option value="Emergency">Emergency</option>
+                  </select>
+                </div>
+              </div>
+
+              {!filteredAnnouncements.length ? (
+                <div className={styles.emptyHistory}>
+                  <Megaphone size={32} />
+                  <p>No announcements match your search or filter.</p>
+                </div>
+              ) : (
+                <div className={styles.historyList}>
+                  {filteredAnnouncements.map((a) => (
+                    <div className={styles.historyCard1} key={a._id}>
+                      <div className={styles.cardTop}>
+                        <h3>{a.title}</h3>
+                        <span className={`${styles.priorityPill} ${styles[a.priority?.toLowerCase()] || ""}`}>
+                          {a.priority || "Normal"}
+                        </span>
+                      </div>
+                      <span className={styles.typeTag}>{a.type}</span>
+                      <p className={styles.cardMessage}>{a.details}</p>
+
+                      <div className={styles.cardBottom}>
+                        <span className={styles.channelText}>
+                          <strong>Channels:</strong> {formatChannels(a)}
+                        </span>
+                        <span className={styles.audienceTag}>
+                          <Users size={13} /> {a?.audience?.name || "All Employees"}
+                        </span>
+                      </div>
+
+                      <div className={styles.dateRow}>
+                        <span>By {a.scheduledby || "Admin"}</span>
+                        <span>{formatDateTimeShort(a.createdon || a.createdAt)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* CREATE ANNOUNCEMENT MODAL */}
+      {overlay && (
+        <div
+          className={styles.overlay}
+          onClick={() => !publishing && setOverlay(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            className={styles.broadcastModal}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handlePublish}
+          >
+            <div className={styles.modalHeader}>
+              <h2>Create Broadcast</h2>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => !publishing && setOverlay(false)}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className={styles.modalField}>
+              <label>Title *</label>
+              <input
+                className={styles.input}
+                placeholder="Quarterly Townhall / Compliance Notice"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className={styles.doubleGrid}>
+              <div className={styles.modalField}>
+                <label>Type *</label>
+                <select
+                  className={styles.input}
+                  value={type}
+                  onChange={(e) => setType(e.target.value)}
+                >
+                  <option value="General Announcement">General Announcement</option>
+                  <option value="Important Update">Important Update</option>
+                  <option value="Reminder">Reminder</option>
+                  <option value="Warning/Inquiry">Warning/Inquiry</option>
+                  <option value="Emergency">Emergency</option>
+                </select>
+              </div>
+
+              <div className={styles.modalField}>
+                <label>Priority *</label>
+                <select
+                  className={styles.input}
+                  value={priority}
+                  onChange={(e) => setPriority(e.target.value)}
+                >
+                  <option value="Low">Low</option>
+                  <option value="Medium">Medium</option>
+                  <option value="High">High</option>
+                  <option value="Critical">Critical</option>
+                </select>
+              </div>
+            </div>
+
+            <div className={styles.modalField}>
+              <label>Message *</label>
+              <textarea
+                rows={4}
+                className={styles.input}
+                placeholder="Write clear broadcast instructions..."
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className={styles.modalField}>
+              <label>Target Audience *</label>
+              <div className={styles.audienceRow}>
+                {["All Employees", "Specific Teams", "Individual Recipients"].map((aud) => (
+                  <button
+                    type="button"
+                    key={aud}
+                    className={`${styles.audBtn} ${
+                      audienceType === aud ? styles.audBtnActive : ""
+                    }`}
+                    onClick={() => setAudienceType(aud)}
+                  >
+                    {aud}
+                  </button>
+                ))}
+              </div>
+
+              {audienceType === "Specific Teams" && (
+                <div
+                  className={styles.selectAudienceCard}
+                  onClick={() => setTeamsOverlayOpen(true)}
+                >
+                  <div className={styles.selectAudienceLeft}>
+                    <Users size={16} /> Select Project Teams
+                  </div>
+                  <span className={styles.selectedCount}>
+                    {selectedTeams.length} selected
+                  </span>
+                </div>
+              )}
+
+              {audienceType === "Individual Recipients" && (
+                <div className={styles.individualRow}>
+                  <div
+                    className={styles.selectAudienceCard}
+                    onClick={() => setPeopleOverlayOpen(true)}
+                    style={{ flex: 1 }}
+                  >
+                    <div className={styles.selectAudienceLeft}>
+                      <Users size={16} /> Select Recipients
+                    </div>
+                    <span className={styles.selectedCount}>
+                      {selectedPeople.length} selected
+                    </span>
+                  </div>
+                  {flaggedUserIds.length > 0 && (
+                    <button
+                      type="button"
+                      className={styles.flaggedQuickBtn}
+                      onClick={() => setSelectedPeople(flaggedUserIds)}
+                    >
+                      <ShieldAlert size={14} /> Select Flagged ({flaggedUserIds.length})
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className={styles.modalField}>
+              <label>Delivery Channels</label>
+              <div className={styles.channelPills}>
+                {[
+                  { key: "banner", label: "Dashboard Banner" },
+                  { key: "email", label: "Email Notification" },
+                  { key: "push", label: "In-App Push Notification" },
+                ].map((ch) => (
+                  <label key={ch.key} className={styles.channelCheck}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(channels[ch.key])}
+                      onChange={() =>
+                        setChannels((prev) => ({ ...prev, [ch.key]: !prev[ch.key] }))
+                      }
+                    />
+                    <span>{ch.label}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className={styles.scheduleRow}>
+              <label className={styles.channelCheck}>
+                <input
+                  type="checkbox"
+                  checked={scheduleLater}
+                  onChange={(e) => setScheduleLater(e.target.checked)}
+                />
+                <span>
+                  <Calendar size={14} /> Schedule Delivery
+                </span>
+              </label>
+              {scheduleLater && (
+                <input
+                  type="datetime-local"
+                  className={styles.input}
+                  value={scheduledAt}
+                  onChange={(e) => setScheduledAt(e.target.value)}
+                />
+              )}
+            </div>
+
+            <div className={styles.footer}>
+              <button
+                type="button"
+                className={styles.draftBtn}
+                onClick={() => !publishing && setOverlay(false)}
+                disabled={publishing}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={styles.createBtn}
+                disabled={publishing}
+              >
+                {publishing ? "Publishing..." : "Publish Broadcast"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* TEAMS PICKER */}
+      {teamsOverlayOpen && (
+        <div
+          className={styles.overlay}
+          onClick={() => setTeamsOverlayOpen(false)}
+        >
+          <div className={styles.pickerModal} onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalHeader}>
+              <h3>Select Project Teams</h3>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => setTeamsOverlayOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <input
+              className={styles.input}
+              placeholder="Search project teams..."
+              value={teamSearch}
+              onChange={(e) => setTeamSearch(e.target.value)}
+            />
+            <div className={styles.pickerList}>
+              {filteredTeams.map((t) => (
+                <label key={t._id} className={styles.pickerItem}>
+                  <input
+                    type="checkbox"
+                    checked={selectedTeams.includes(t._id)}
+                    onChange={() => toggleTeamSelect(t._id)}
+                  />
+                  <span>{t.projectname}</span>
                 </label>
               ))}
             </div>
-
-            <div className={styles.footerBar}>
-              <button className={styles.clearBtn} onClick={() => setSelectedPeople([])}>Clear</button>
-              <button className={styles.doneBtn} onClick={() => setPeopleOverlayOpen(false)}>Done</button>
-            </div>
+            <button
+              type="button"
+              className={styles.createBtn}
+              onClick={() => setTeamsOverlayOpen(false)}
+            >
+              Done ({selectedTeams.length})
+            </button>
           </div>
         </div>
       )}
-    </div>
-    
-  </div>
-  
-)}
 
+      {/* PEOPLE PICKER */}
+      {peopleOverlayOpen && (
+        <div
+          className={styles.overlay}
+          onClick={() => setPeopleOverlayOpen(false)}
+        >
+          <div className={styles.pickerModal} onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalHeader}>
+              <h3>Select Recipients</h3>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => setPeopleOverlayOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <input
+              className={styles.input}
+              placeholder="Search employees..."
+              value={peopleSearch}
+              onChange={(e) => setPeopleSearch(e.target.value)}
+            />
+            <div className={styles.pickerList}>
+              {filteredPeople.map((u) => (
+                <label key={u._id} className={styles.pickerItem}>
+                  <input
+                    type="checkbox"
+                    checked={selectedPeople.includes(u._id)}
+                    onChange={() => togglePersonSelect(u._id)}
+                  />
+                  <span>
+                    {u.name} ({u.role || u?.designation?.name || "Employee"})
+                  </span>
+                </label>
+              ))}
+            </div>
+            <button
+              type="button"
+              className={styles.createBtn}
+              onClick={() => setPeopleOverlayOpen(false)}
+            >
+              Done ({selectedPeople.length})
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

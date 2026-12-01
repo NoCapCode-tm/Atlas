@@ -668,3 +668,294 @@
   .statusRow{ flex-direction:column; }
   .headerActions{ margin-top:12px; }
 }
+
+.pageInner {
+  max-width: 1920px;
+  margin: 0 auto;
+}
+
+.syncBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #e2e8f0;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+@keyframes spinProj {
+  to { transform: rotate(360deg); }
+}
+
+.spin {
+  animation: spinProj 0.9s linear infinite;
+}
+
+.skeletonStack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.filterToolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 22px 0;
+}
+
+.searchBox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #101219;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  padding: 10px 14px;
+  flex: 1;
+  min-width: 240px;
+  max-width: 440px;
+  color: #94a3b8;
+}
+
+.searchBox input {
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #f8fafc;
+  width: 100%;
+  font-size: 14px;
+}
+
+.statusPills {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pillBtn {
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.pillActive {
+  background: rgba(109, 120, 255, 0.25) !important;
+  border-color: rgba(109, 120, 255, 0.5) !important;
+  color: #ffffff !important;
+}
+
+.card {
+  cursor: pointer;
+}
+
+.cardHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.statusChip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: rgba(109, 120, 255, 0.18);
+  color: #a5b4fc;
+  flex-shrink: 0;
+}
+
+.managerLine {
+  font-size: 12.5px;
+  color: #94a3b8;
+  margin-bottom: 12px;
+}
+
+.managerLine strong {
+  color: #e2e8f0;
+}
+
+.teamStack {
+  display: flex;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.avatarImg,
+.avatarFallback {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid #0e0f13;
+  object-fit: cover;
+}
+
+.avatarFallback {
+  background: linear-gradient(135deg, #0050b8, #6d78ff);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.extraCount {
+  margin-left: 8px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.progressHeaderRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.emptyState {
+  background: rgba(16, 18, 25, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  padding: 52px 20px;
+  text-align: center;
+  color: #94a3b8;
+}
+
+.emptyState h3 {
+  color: #f8fafc;
+  margin-bottom: 6px;
+}
+
+.modalTopHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.modalCloseBtn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #cbd5e1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.pairRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.pairAddBtn {
+  padding: 0 16px;
+  border-radius: 10px;
+  border: none;
+  background: #0050b8;
+  color: #ffffff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pairAddBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chipAvatarFallback,
+.empAvatarFallback {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #0050b8, #6d78ff);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.dirTitle {
+  color: #f8fafc;
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+
+.right {
+  background: #101219 !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  color: #f8fafc !important;
+}
+
+.empCard {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  color: #f8fafc !important;
+}
+
+.empName {
+  color: #f8fafc !important;
+}
+
+.empRoleSmall {
+  color: #94a3b8 !important;
+}
+
+@media (max-width: 600px) {
+  .pairRow {
+    grid-template-columns: 1fr;
+  }
+  .pairAddBtn {
+    padding: 10px;
+  }
+}
+
+@media (min-width: 2400px) {
+  .pageInner {
+    max-width: 2240px;
+  }
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+}
+
+.dateRange {
+  display: block;
+  font-size: 12px;
+  color: #94a3b8;
+  margin-top: 4px;
+}
+
+.description {
+  color: #cbd5e1;
+  font-size: 13.5px;
+  line-height: 1.5;
+  margin: 12px 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+

@@ -1,7 +1,10 @@
 import "./App.css";
+import "./Adminside/CSS/adminLayout.css";
 import { HashRouter as Router, Routes, Route, useLocation } from "react-router-dom";
 import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
+import { AdminDataProvider } from "./Adminside/context/AdminDataContext";
+import AdminProfile from "./Adminside/Components/AdminProfile";
 
 import Navbar from "../src/Adminside/Components/Navbar";
 import Login from "../src/Adminside/Components/Login";
@@ -61,7 +64,7 @@ function Layout({ children }) {
 
 function App() {
   return (
-    <>
+    <AdminDataProvider>
       <SidebarProvider>
       <Router>
         <Layout>
@@ -69,6 +72,8 @@ function App() {
             <Route path="/" element={<SelectPosition/>} />
             <Route path="/login" element={<Login />} />
             <Route path="/dashboard" element={<Admindashboard />} />
+            <Route path="/profile" element={<AdminProfile />} />
+            <Route path="/setting" element={<AdminProfile />} />
             <Route path="/employees/:id" element={<EmployeeDetails />} />
             <Route path="/people/employees" element={<EmployeePage />} />
             <Route path="/projects" element={<Projects />} />
@@ -112,8 +117,16 @@ function App() {
       </Router>
       </SidebarProvider>
 
-      <ToastContainer position="top-center" autoClose={3000} />
-    </>
+      <ToastContainer
+        position="top-right"
+        autoClose={3200}
+        newestOnTop
+        closeOnClick
+        pauseOnHover
+        limit={3}
+        theme="dark"
+      />
+    </AdminDataProvider>
   );
 }
 

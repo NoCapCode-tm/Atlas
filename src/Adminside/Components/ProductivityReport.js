@@ -1,8 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import styles from "../CSS/ProductivityReport.module.css";
-import axios from "axios";
-import { API_URL } from "../../config";
-
 import {
   BarChart,
   Bar,
@@ -12,445 +10,393 @@ import {
   CartesianGrid,
   ResponsiveContainer,
   Area,
-  AreaChart
+  AreaChart,
 } from "recharts";
+import { RefreshCw, Search } from "lucide-react";
 import { InfoTooltip } from "./InfoTooltip";
-const ProductivityReport = () => {
-  const [metrics, setMetrics] = useState([]);
-  const [attendance, setAttendance] = useState([]);
-  const [employees, setEmployees] = useState([]);
-  const [tasks, setTasks] = useState([]);
+import { ChartCardSkeleton, TableSkeleton } from "./AdminSkeleton";
+import { useAdminResources } from "../context/AdminDataContext";
+import { getUserEmail, safePercent } from "../utils/apiClient";
 
-  // pagination
+const toISTDateKey = (date) =>
+  new Date(date).toLocaleDateString("en-CA", {
+    timeZone: "Asia/Kolkata",
+  });
+
+const getISTWeekday = (date) =>
+  new Date(date).toLocaleDateString("en-US", {
+    weekday: "short",
+    timeZone: "Asia/Kolkata",
+  });
+
+export default function ProductivityReport() {
+  const navigate = useNavigate();
+  const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
-  const employeesPerPage = 5;
+  const employeesPerPage = 8;
 
-  const indexOfLast = currentPage * employeesPerPage;
-  const indexOfFirst = indexOfLast - employeesPerPage;
-  const currentEmployees = employees.slice(indexOfFirst, indexOfLast);
+  const { data, isLoading, isRefreshing, refresh } = useAdminResources([
+    "metrics",
+    "attendance",
+    "employees",
+    "tasks",
+    "scores",
+  ]);
 
-  // =========================
-  // DATA FETCHING
-  // =========================
-  useEffect(() => {
-    (async () => {
-      const res = await axios.get(
-        `${API_URL}admin/getmetrics`
-      );
-      setMetrics(res.data.message || []);
-    })();
-  }, []);
+  const metrics = Array.isArray(data.metrics) ? data.metrics : [];
+  const attendance = Array.isArray(data.attendance) ? data.attendance : [];
+  const employees = Array.isArray(data.employees) ? data.employees : [];
+  const tasks = Array.isArray(data.tasks) ? data.tasks : [];
+  const scores = Array.isArray(data.scores) ? data.scores : [];
 
-  useEffect(() => {
-    (async () => {
-      const res = await axios.get(
-        `${API_URL}admin/getattendance`
-      );
-      setAttendance(res.data.message || []);
-    })();
-  }, []);
-
-  useEffect(() => {
-    (async () => {
-      const res = await axios.get(
-        `${API_URL}admin/getalluser`,
-        { withCredentials: true }
-      );
-      setEmployees(res.data.message || []);
-    })();
-  }, []);
-
-  useEffect(() => {
-    (async () => {
-      const res = await axios.get(
-        `${API_URL}admin/getalltask`,
-        { withCredentials: true }
-      );
-      setTasks(res.data.message || []);
-    })();
-  }, []);
-
-  
-  const toISTDateKey = (date) =>
-    new Date(date).toLocaleDateString("en-CA", {
-      timeZone: "Asia/Kolkata"
-    });
-
-  const getISTWeekday = (date) =>
-    new Date(date).toLocaleDateString("en-US", {
-      weekday: "short",
-      timeZone: "Asia/Kolkata"
-    });
-
-  const getLast6DaysIST = () => {
+  const last6Days = useMemo(() => {
     const days = [];
     for (let i = 5; i >= 0; i--) {
       const d = new Date();
       d.setDate(d.getDate() - i);
       days.push({
         key: toISTDateKey(d),
-        label: getISTWeekday(d)
+        label: getISTWeekday(d),
       });
     }
     return days;
-  };
+  }, []);
 
-  const last6Days = getLast6DaysIST();
+  const barChartData = useMemo(
+    () =>
+      last6Days.map((d) => {
+        const m = metrics.find(
+          (x) => x?.date && toISTDateKey(x.date) === d.key
+        );
+        return {
+          day: d.label,
+          tasks: m?.tasksCompleted || 0,
+        };
+      }),
+    [last6Days, metrics]
+  );
 
- 
-  const barChartData = last6Days.map(d => {
-    const m = metrics.find(
-      x => toISTDateKey(x.date) === d.key
-    );
+  const lineChartData = useMemo(() => {
+    const attendanceByDate = attendance.reduce((acc, a) => {
+      if (!a?.date) return acc;
+      const key = toISTDateKey(a.date);
+      acc[key] = (acc[key] || 0) + (Number(a.timespent) || 0);
+      return acc;
+    }, {});
 
-    return {
+    return last6Days.map((d) => ({
       day: d.label,
-      tasks: m?.tasksCompleted || 0
-    };
-  });
+      hours: Number(((attendanceByDate[d.key] || 0) / 3600).toFixed(1)),
+    }));
+  }, [last6Days, attendance]);
 
+  const filteredEmployees = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return employees.filter((e) => {
+      const email = getUserEmail(e).toLowerCase();
+      return (
+        !q ||
+        e.name?.toLowerCase().includes(q) ||
+        email.includes(q) ||
+        e.role?.toLowerCase().includes(q)
+      );
+    });
+  }, [employees, search]);
 
-  const attendanceByDate = attendance.reduce((acc, a) => {
-    const key = toISTDateKey(a.date);
-    acc[key] = (acc[key] || 0) + (a.timespent || 0);
-    return acc;
-  }, {});
+  const totalPages = Math.max(1, Math.ceil(filteredEmployees.length / employeesPerPage));
+  const safePage = Math.min(currentPage, totalPages);
+  const currentEmployees = filteredEmployees.slice(
+    (safePage - 1) * employeesPerPage,
+    safePage * employeesPerPage
+  );
 
-  const lineChartData = last6Days.map(d => ({
-    day: d.label,
-    hours: Math.round((attendanceByDate[d.key] || 0) / 60)
-  }));
-
-  
   const minutesBetween = (start, end) => {
     if (!start || !end) return 0;
     const s = new Date(start).getTime();
     const e = new Date(end).getTime();
-    if (isNaN(s) || isNaN(e) || e <= s) return 0;
-    return Math.round((e - s) / (1000 * 60));
+    if (Number.isNaN(s) || Number.isNaN(e) || e <= s) return 0;
+    return Math.round((e - s) / 60000);
   };
 
-  const tableData = currentEmployees.map(emp => {
-    const empTasks = tasks.filter(t =>
-      String(t.assignedto) === String(emp._id)
-    );
+  const tableRows = useMemo(
+    () =>
+      currentEmployees.map((emp) => {
+        const empTasks = tasks.filter(
+          (t) => String(t.assignedto) === String(emp._id)
+        );
+        const completed = empTasks.filter(
+          (t) => String(t.status || "").toLowerCase() === "completed"
+        );
+        const totalMin = completed.reduce(
+          (sum, t) => sum + minutesBetween(t.createdAt, t.completedAt),
+          0
+        );
+        const avgMin = completed.length ? Math.round(totalMin / completed.length) : 0;
+        const avgTime =
+          avgMin >= 60 ? `${Math.floor(avgMin / 60)}h ${avgMin % 60}m` : `${avgMin}m`;
 
-    const completedTasks = empTasks.filter(
-      t => (t.status || "").toLowerCase() === "completed"
-    );
+        const latestScore = scores.find(
+          (s) => String(s.userId?._id || s.userId) === String(emp._id)
+        );
+        const pct =
+          latestScore?.totalScore != null
+            ? Math.round(latestScore.totalScore)
+            : safePercent(completed.length, empTasks.length);
 
-    const totalMinutes = completedTasks.reduce(
-      (sum, t) => sum + minutesBetween(t.createdAt, t.completedAt),
-      0
-    );
-
-    const avgMinutes = completedTasks.length
-      ? Math.round(totalMinutes / completedTasks.length)
-      : 0;
-
-    const avgTime =
-      avgMinutes >= 60
-        ? `${Math.floor(avgMinutes / 60)}h ${avgMinutes % 60}m`
-        : `${avgMinutes}m`;
-
-    return {
-      name: emp.name,
-      email:emp?.email || emp?.Emails?.email, 
-      role: emp.designation?.name || "No Role",
-      assignedCount: empTasks.length,
-      completedCount: completedTasks.length,
-      avgTime: completedTasks.length ? avgTime : "-",
-      score: emp.productivityScore ?? "88%"
-    };
-  });
-
+        return {
+          _id: emp._id,
+          name: emp.name,
+          email: getUserEmail(emp),
+          role: emp.role || emp?.designation?.name || "Employee",
+          assignedCount: empTasks.length,
+          completedCount: completed.length,
+          avgTime: completed.length ? avgTime : "—",
+          score: `${pct}%`,
+        };
+      }),
+    [currentEmployees, tasks, scores]
+  );
 
   return (
     <div className={styles.page}>
-      <h1 className={styles.title}>
-        Productivity Report
-        <InfoTooltip text="Detailed insights into individual and team productivity" />
-      </h1>
-
-      <p className={styles.subtitle}>Company</p>
-
-       <div className={styles.wrapper}>
-      {/* Left Card */}
-
-      <div className={styles.card}>
-
-        <h3>
-          Average tasks completed per week
-        </h3>
-
-        <div className={styles.chart}>
-          <ResponsiveContainer
-            width="100%"
-            height={220}
+      <div style={{ maxWidth: 1920, margin: "0 auto" }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-end",
+            flexWrap: "wrap",
+            gap: 14,
+            marginBottom: 20,
+          }}
+        >
+          <div>
+            <h1 className={styles.title}>
+              Productivity Report
+              <InfoTooltip text="Detailed insights into individual task throughput and logged work hours" />
+            </h1>
+            <p className={styles.subtitle}>Company &amp; Employee Breakdown</p>
+          </div>
+          <button
+            type="button"
+            onClick={refresh}
+            disabled={isRefreshing}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "10px 16px",
+              borderRadius: 10,
+              background: "rgba(255,255,255,0.06)",
+              border: "1px solid rgba(255,255,255,0.14)",
+              color: "#e2e8f0",
+              cursor: "pointer",
+            }}
           >
-            <BarChart
-              data={barChartData}
-              margin={{
-                top: 20,
-                right: 15,
-                left: 0,
-                bottom: 0,
-              }}
-              barGap={8}
-            >
-              <CartesianGrid
-                vertical={false}
-                stroke="#17181d"
-              />
-
-              <XAxis
-                dataKey="day"
-                tick={{
-                  fill: "#72737a",
-                  fontSize: 12,
-                }}
-                tickLine={false}
-                axisLine={false}
-              />
-
-              <YAxis
-                hide
-              />
-
-              <Tooltip
-                cursor={false}
-                contentStyle={{
-                  background: "#17181d",
-                  border: "1px solid #2f3138",
-                  color: "#fff",
-                  borderRadius: 10,
-                }}
-              />
-
-              <Bar
-                dataKey="tasks"
-                radius={[6, 6, 0, 0]}
-                fill="#1D7CFF"
-                maxBarSize={34}
-              />
-            </BarChart>
-          </ResponsiveContainer>
+            <RefreshCw size={15} />
+            {isRefreshing ? "Syncing..." : "Refresh"}
+          </button>
         </div>
 
-      </div>
-
-      {/* Right Card */}
-
-      <div className={styles.card}>
-
-        <h3>
-          Hours logged vs Output
-        </h3>
-
-        <div className={styles.chart}>
-          <ResponsiveContainer
-            width="100%"
-            height={220}
-          >
-            <AreaChart
-              data={lineChartData}
-              margin={{
-                top: 20,
-                right: 5,
-                left: -20,
-                bottom: 0,
-              }}
-            >
-              <defs>
-
-                <linearGradient
-                  id="gradient"
-                  x1="0"
-                  y1="0"
-                  x2="0"
-                  y2="1"
-                >
-                  <stop
-                    offset="5%"
-                    stopColor="#4654FF"
-                    stopOpacity={0.95}
-                  />
-
-                  <stop
-                    offset="95%"
-                    stopColor="#4654FF"
-                    stopOpacity={0.08}
-                  />
-
-                </linearGradient>
-
-              </defs>
-
-              <CartesianGrid
-                vertical={false}
-                stroke="#17181d"
-              />
-
-              <XAxis
-                dataKey="day"
-                tick={{
-                  fill: "#72737a",
-                  fontSize: 12,
-                }}
-                tickLine={false}
-                axisLine={false}
-              />
-
-              <YAxis hide />
-
-              <Tooltip
-                contentStyle={{
-                  background: "#17181d",
-                  border: "1px solid #2f3138",
-                  color: "#fff",
-                  borderRadius: 10,
-                }}
-              />
-
-              <Area
-                type="monotone"
-                dataKey="hours"
-                stroke="#4051FF"
-                strokeWidth={3}
-                fill="url(#gradient)"
-                dot={false}
-                activeDot={{
-                  r: 5,
-                }}
-              />
-
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
-
-      </div>
-
-    </div>
-      <h3>Employees Productivity Report</h3>
-      <div className={styles.desktopview}>
-         <div className={styles.tableWrapper}>
-      <table className={styles.table}>
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Role</th>
-            <th>Tasks assigned</th>
-            <th>Tasks done</th>
-            <th>Avg. time/task</th>
-          </tr>
-        </thead>
-
-        <tbody>
-          {tableData.map((employee, index) => (
-            <tr key={index}>
-              <td className={styles.name}>
-                {employee.name}
-              </td>
-
-              <td className={styles.role}>
-                {employee.role}
-              </td>
-
-              <td>
-                <div className={styles.taskCell}>
-                  <span className={styles.taskText}>
-                    Assigned Tasks
-                  </span>
-
-                  <div className={styles.countBadge}>
-                    {employee.assignedCount}
-                  </div>
-                </div>
-              </td>
-
-              <td>
-                <div className={styles.taskCell}>
-                  <span className={styles.taskText}>
-                    Completed Tasks
-                  </span>
-
-                  <div className={styles.countBadge}>
-                    {employee.completedCount}
-                  </div>
-                </div>
-              </td>
-
-              <td className={styles.avgTime}>
-                {employee.avgTime}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-      </div>
-      <div className={styles.mobileView}>
-        {tableData.map((employee) => {
-          const initials = employee?.name
-            .split(" ")
-            .map((n) => n[0])
-            .join("");
-      
-      
-          return (
-            <div className={styles.employeeCard} key={employee._id}>
-              {/* Top */}
-      
-              <div className={styles.cardTop}>
-                <div className={styles.avatar}>
-                  {initials}
-                </div>
-      
-                <div className={styles.cardUser}>
-                  <h3>{employee?.name}</h3>
-                  <p>{employee?.email}</p>
+        {isLoading ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+            <div className={styles.wrapper}>
+              <ChartCardSkeleton height={220} />
+              <ChartCardSkeleton height={220} />
+            </div>
+            <TableSkeleton rows={6} cols={6} />
+          </div>
+        ) : (
+          <>
+            <div className={styles.wrapper}>
+              <div className={styles.card}>
+                <h3>Tasks Completed (Last 6 Days)</h3>
+                <div className={styles.chart}>
+                  <ResponsiveContainer width="100%" height={220}>
+                    <BarChart
+                      data={barChartData}
+                      margin={{ top: 20, right: 15, left: 0, bottom: 0 }}
+                    >
+                      <CartesianGrid vertical={false} stroke="#17181d" />
+                      <XAxis
+                        dataKey="day"
+                        tick={{ fill: "#94a3b8", fontSize: 12 }}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <YAxis hide />
+                      <Tooltip
+                        cursor={{ fill: "rgba(255,255,255,0.04)" }}
+                        contentStyle={{
+                          background: "#17181d",
+                          border: "1px solid #2f3138",
+                          color: "#fff",
+                          borderRadius: 10,
+                        }}
+                      />
+                      <Bar
+                        dataKey="tasks"
+                        radius={[6, 6, 0, 0]}
+                        fill="#1D7CFF"
+                        maxBarSize={34}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
                 </div>
               </div>
-      
-              <div className={styles.cardDivider}></div>
-      
-              {/* Details */}
-      
-              <div className={styles.cardGrid}>
-                <div>
-                  <span className={styles.cardLabel}>Role</span>
-                  <h4>{employee?.role || "NA"}</h4>
+
+              <div className={styles.card}>
+                <h3>Total Hours Logged (Last 6 Days)</h3>
+                <div className={styles.chart}>
+                  <ResponsiveContainer width="100%" height={220}>
+                    <AreaChart
+                      data={lineChartData}
+                      margin={{ top: 20, right: 15, left: -10, bottom: 0 }}
+                    >
+                      <defs>
+                        <linearGradient id="prodHrsGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#6D78FF" stopOpacity={0.75} />
+                          <stop offset="95%" stopColor="#4654FF" stopOpacity={0.04} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid vertical={false} stroke="#17181d" />
+                      <XAxis
+                        dataKey="day"
+                        tick={{ fill: "#94a3b8", fontSize: 12 }}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <YAxis
+                        tick={{ fill: "#94a3b8", fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        formatter={(val) => [`${val} hrs`, "Logged"]}
+                        contentStyle={{
+                          background: "#17181d",
+                          border: "1px solid #2f3138",
+                          color: "#fff",
+                          borderRadius: 10,
+                        }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="hours"
+                        stroke="#6D78FF"
+                        strokeWidth={2.5}
+                        fill="url(#prodHrsGrad)"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
                 </div>
-      
-                <div>
-                  <span className={styles.cardLabel}>Task Assigned</span>
-                  <h4>{employee?.assignedCount || "NA"}</h4>
-                </div>
-      
-                <div>
-                  <span className={styles.cardLabel}>Task Done</span>
-                  <h4>{employee?.completedCount}</h4>
-                </div>
-      
-                {/* <div>
-                  <span
-                    className={`${styles.mobileStatus} ${
-                      emp?.onboarding?.status === "Completed"
-                        ? styles.active
-                        : styles.inactive
-                    }`}
-                  >
-                    {emp?.onboarding?.status || "NA"}
-                  </span>
-                </div> */}
               </div>
             </div>
-          );
-        })}
+
+            <div className={styles.tableCard}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 12,
+                  marginBottom: 16,
+                }}
+              >
+                <h3 style={{ margin: 0 }}>Employee Breakdown</h3>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    background: "#0b0d13",
+                    border: "1px solid rgba(255,255,255,0.12)",
+                    borderRadius: 10,
+                    padding: "8px 12px",
+                  }}
+                >
+                  <Search size={15} color="#94a3b8" />
+                  <input
+                    type="text"
+                    placeholder="Filter employee..."
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
+                      setCurrentPage(1);
+                    }}
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      outline: "none",
+                      color: "#fff",
+                      fontSize: 13.5,
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <thead>
+                    <tr>
+                      <th>Employee</th>
+                      <th>Role</th>
+                      <th>Assigned</th>
+                      <th>Completed</th>
+                      <th>Avg. Turnaround</th>
+                      <th>Score</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tableRows.map((r) => (
+                      <tr
+                        key={r._id}
+                        style={{ cursor: "pointer" }}
+                        onClick={() => navigate(`/employees/${r._id}`)}
+                      >
+                        <td>
+                          <strong>{r.name}</strong>
+                          <div style={{ fontSize: 12, color: "#64748b" }}>{r.email}</div>
+                        </td>
+                        <td>{r.role}</td>
+                        <td>{r.assignedCount}</td>
+                        <td>{r.completedCount}</td>
+                        <td>{r.avgTime}</td>
+                        <td>
+                          <span className={styles.scorePill}>{r.score}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {totalPages > 1 && (
+                <div className={styles.pagination}>
+                  <button
+                    type="button"
+                    disabled={safePage === 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  >
+                    Prev
+                  </button>
+                  <span>
+                    Page {safePage} of {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safePage === totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    Next
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        )}
       </div>
-      
     </div>
   );
-};
-
-export default ProductivityReport;
+}

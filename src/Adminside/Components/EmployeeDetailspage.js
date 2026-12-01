@@ -1,691 +1,799 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import axios from "axios";
-import "../CSS/EmployeeDetailspage.css";
-import { BotMessageSquare, Calendar, CircleDot, Clock, Folder, Mail, Menu, Phone, Send } from "lucide-react";
-// import HumanityFounderNavbarLogo from "../../components/HumanityFounderNavbarLogo";
-// import ManagerSidebar from "../../components/ManagerSidebar2";
-// import ReactMarkdown from "react-markdown";
-// import ScheduleTaskModal from "../../components/ScheduleTaskModal";
-// import SendMailModal from "../../components/SendMailModal";
-import {toast} from "react-toastify";
-import { API_URL } from "../../config";
-
+import styles from "../CSS/EmployeeDetailspage.module.css";
+import {
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  FolderKanban,
+  Mail,
+  Phone,
+  Plus,
+  Send,
+  ShieldAlert,
+  TrendingUp,
+  UserCheck,
+  X,
+} from "lucide-react";
+import { useAdminData, useAdminResources } from "../context/AdminDataContext";
+import {
+  apiClient,
+  extractResponsePayload,
+  formatDateShort,
+  formatHours,
+  getInitials,
+  getUserEmail,
+  notifyError,
+  notifySuccess,
+} from "../utils/apiClient";
+import { DetailPageSkeleton } from "./AdminSkeleton";
 
 const EmployeeDetails = () => {
   const { id } = useParams();
-  const [employee, setEmployee] = useState(null);
-  const[task,setTask]=useState([])
-  const[Reports,setReports]=useState([])
-  const [loading, setLoading] = useState(true);
-  const [summaryLoading, setSummaryLoading] = useState(false);
-  const [aiSummary, setAiSummary] = useState("");
-  const [projects, setProjects] = useState([]);
-  const [allusers, setAllusers] = useState([]);
-  const [toggleon, setToggleon] = useState(false);
-  const [status, setStatus] = useState(employee?.status);
-  const[completedtasks,setcompletedtasks]=useState([])
-  const[incompletedtasks,setincompletedtasks]=useState([])
-  const [projectsWithEmployees, setProjectsWithEmployees] = useState([]);
-  const [showUpdateModal, setShowUpdateModal] = useState(false);
-const [selectedUpdate, setSelectedUpdate] = useState(null);
-const [showModal, setShowModal] = useState(false);
-  const [showTaskModal, setShowTaskModal] = useState(false);
-  const navigate = useNavigate()
-   const [selectedTask, setSelectedTask] = useState(null);
-   const [pageLoading, setPageLoading] = useState(true);
-  const [taskData, setTaskData] = useState({
-    employeeid: id,
+  const navigate = useNavigate();
+
+  const { upsertResourceItem } = useAdminData();
+  const { data, isLoading } = useAdminResources([
+    "employees",
+    "tasks",
+    "reports",
+    "projects",
+    "attendance",
+    "redflags",
+    "scores",
+  ]);
+
+  const employees = Array.isArray(data.employees) ? data.employees : [];
+  const allTasks = Array.isArray(data.tasks) ? data.tasks : [];
+  const allReports = Array.isArray(data.reports) ? data.reports : [];
+  const allProjects = Array.isArray(data.projects) ? data.projects : [];
+  const allAttendance = Array.isArray(data.attendance) ? data.attendance : [];
+  const allFlags = Array.isArray(data.redflags) ? data.redflags : [];
+  const allScores = Array.isArray(data.scores) ? data.scores : [];
+
+  const cachedEmployee = useMemo(
+    () => employees.find((e) => String(e._id) === String(id)) || null,
+    [employees, id]
+  );
+
+  const [fetchedEmployee, setFetchedEmployee] = useState(null);
+  const [singleLoading, setSingleLoading] = useState(false);
+
+  const employee = cachedEmployee || fetchedEmployee;
+
+  // Modals & action states
+  const [taskTab, setTaskTab] = useState("active");
+  const [mailOpen, setMailOpen] = useState(false);
+  const [taskModalOpen, setTaskModalOpen] = useState(false);
+  const [selectedTask, setSelectedTask] = useState(null);
+
+  const [empStatus, setEmpStatus] = useState("");
+  const [statusSaving, setStatusSaving] = useState(false);
+
+  const [mailForm, setMailForm] = useState({ subject: "", message: "" });
+  const [mailSending, setMailSending] = useState(false);
+
+  const [newTask, setNewTask] = useState({
     title: "",
     linkedproject: "",
-    assigneddate: "",
-    duration: "",
-    details: "",
+    dueAt: "",
+    priority: "Medium",
+    description: "",
   });
-  const [message, setMessage] = useState("");
-
- 
-
-
+  const [taskSaving, setTaskSaving] = useState(false);
 
   useEffect(() => {
-    const fetchEmployee = async () => {
-      try {
-        const res = await axios.get(
-          `${API_URL}admin/getuserdetails/${id}`,
-          { withCredentials: true }
-        );
-        setEmployee(res.data.message);
-        console.log(res.data.message);
-      } catch (err) {
-        console.error("Error fetching employee:", err);
-      } finally {
-        setLoading(false);
-      }
+    if (cachedEmployee || !id) return;
+    let active = true;
+    setSingleLoading(true);
+    apiClient
+      .get(`admin/getuserdetails/${id}`)
+      .then((res) => {
+        if (!active) return;
+        const emp = extractResponsePayload(res, "message");
+        setFetchedEmployee(emp);
+      })
+      .catch((err) => {
+        if (active) notifyError(err, "Failed to load employee details");
+      })
+      .finally(() => {
+        if (active) setSingleLoading(false);
+      });
+    return () => {
+      active = false;
     };
-    fetchEmployee();
-  }, [id]);
+  }, [cachedEmployee, id]);
 
   useEffect(() => {
-  if (!employee?._id) return;
+    if (employee?.status) {
+      setEmpStatus(employee.status);
+    }
+  }, [employee?.status]);
 
-  let mounted = true;
+  const employeeTasks = useMemo(
+    () =>
+      allTasks.filter(
+        (t) => String(t.assignedto?._id || t.assignedto) === String(id)
+      ),
+    [allTasks, id]
+  );
 
-  const loadDashboard = async () => {
+  const activeTasks = useMemo(
+    () => employeeTasks.filter((t) => t.status !== "Completed"),
+    [employeeTasks]
+  );
+  const completedTasks = useMemo(
+    () => employeeTasks.filter((t) => t.status === "Completed"),
+    [employeeTasks]
+  );
+
+  const employeeProjects = useMemo(
+    () =>
+      allProjects.filter(
+        (p) =>
+          String(p.manager) === String(id) ||
+          p?.team?.assignedMembers?.some(
+            (m) => String(m.userId) === String(id)
+          )
+      ),
+    [allProjects, id]
+  );
+
+  const employeeReports = useMemo(
+    () =>
+      allReports
+        .filter((r) => String(r.user?._id || r.user || r.userId) === String(id))
+        .slice(0, 8),
+    [allReports, id]
+  );
+
+  const employeeAttendance = useMemo(
+    () => allAttendance.filter((a) => String(a.user) === String(id)),
+    [allAttendance, id]
+  );
+
+  const totalHoursLogged = useMemo(() => {
+    const secs = employeeAttendance.reduce(
+      (sum, a) => sum + (Number(a.timespent) || 0),
+      0
+    );
+    return formatHours(secs / 3600);
+  }, [employeeAttendance]);
+
+  const latestScore = useMemo(() => {
+    const mine = allScores.filter(
+      (s) => String(s.userId?._id || s.userId) === String(id)
+    );
+    if (!mine.length) return null;
+    return mine[0];
+  }, [allScores, id]);
+
+  const myFlags = useMemo(
+    () =>
+      allFlags.filter((f) => String(f.userId?._id || f.userId) === String(id)),
+    [allFlags, id]
+  );
+
+  const managerObj = useMemo(
+    () =>
+      employees.find((e) => String(e._id) === String(employee?.managerAssigned)) ||
+      null,
+    [employees, employee]
+  );
+
+  const handleStatusUpdate = async () => {
+    if (!employee?._id || !empStatus) return;
     try {
-      const [taskRes, reportRes] = await Promise.all([
-        axios.get(`${API_URL}admin/getalltask`),
-        axios.get(`${API_URL}admin/getreports`),
-      ]);
-
-      if (!mounted) return;
-
-      const employeeTasks = taskRes.data.message.filter(
-  t =>
-    String(t.assignedto?._id || t.assignedto) ===
-    String(employee._id)
-);
-
-
-      const completed = employeeTasks.filter(
-        t => t.status === "Completed"
-      );
-
-      const incomplete = employeeTasks.filter(
-        t => t.status !== "Completed"
-      );
-
-      setTask(employeeTasks);
-      setcompletedtasks(completed);
-      setincompletedtasks(incomplete);
-
-      setReports(
-        reportRes.data.message.filter(
-          r => String(r.user) === String(employee._id)
-        )
-      );
-
-    } catch (err) {
-      toast.error("Failed to load tasks / reports");
+      setStatusSaving(true);
+      const res = await apiClient.put("admin/updateemployee", {
+        id: employee._id,
+        status: empStatus,
+      });
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("employees", updated);
+        setFetchedEmployee(updated);
+      }
+      notifySuccess(`Status updated to ${empStatus}`);
+    } catch (error) {
+      notifyError(error, "Could not update employee status");
     } finally {
-      setPageLoading(false);
+      setStatusSaving(false);
     }
   };
 
-  loadDashboard();
+  const handleSendMail = async (e) => {
+    e.preventDefault();
+    const to = getUserEmail(employee);
+    if (!to || to === "—") {
+      notifyError("Employee has no valid email address");
+      return;
+    }
+    if (!mailForm.subject.trim() || !mailForm.message.trim()) {
+      notifyError("Subject and message are required");
+      return;
+    }
 
-  return () => {
-    mounted = false;
+    try {
+      setMailSending(true);
+      await apiClient.post("admin/sendmail", {
+        to,
+        recipientName: employee.name,
+        subject: mailForm.subject.trim(),
+        message: mailForm.message.trim(),
+      });
+      notifySuccess(`Email delivered to ${employee.name}`);
+      setMailForm({ subject: "", message: "" });
+      setMailOpen(false);
+    } catch (error) {
+      notifyError(error, "Failed to send email");
+    } finally {
+      setMailSending(false);
+    }
   };
-}, [employee]);
 
-  // ✅ Fetch AI summary after employee loads
-  // useEffect(() => {
-  //   if (employee?._id) {
-  //     const fetchSummary = async () => {
-  //       try {
-  //         setSummaryLoading(true);
-  //         const res = await axios.post(
-  //           `${API_URL}manager/getaisummary`,
-  //           { id: employee._id },
-  //           { withCredentials: true }
-  //         );
-  //         setAiSummary(res.data?.data?.summary || "No summary available yet.");
-  //       } catch (error) {
-  //         console.error("Error generating AI summary:", error);
-  //         setAiSummary("AI summary generation failed or quota exceeded.");
-  //       } finally {
-  //         setSummaryLoading(false);
-  //       }
-  //     };
-  //     fetchSummary();
-  //   }
-  // }, [employee]);
+  const handleScheduleTask = async (e) => {
+    e.preventDefault();
+    if (!newTask.title.trim() || !newTask.dueAt || !newTask.description.trim()) {
+      notifyError("Title, due date, and description are required");
+      return;
+    }
 
-   useEffect(() => {
-    const fetchProjects = async () => {
-      if (!employee?._id) return;
-      try {
-        const response = await axios.get(
-          `${API_URL}admin/getallproject`,
-          { withCredentials: true }
-        );
-        const myProjects = response.data.message.filter((proj) =>
-          employee?.Projects?.includes(proj._id)
-        );
-        console.log(myProjects)
-        setProjects(myProjects || []);
-      } catch (err) {
-        console.log("Error in fetching projects",err.message)
+    try {
+      setTaskSaving(true);
+      const res = await apiClient.post("admin/assigntask", {
+        employeeid: id,
+        title: newTask.title.trim(),
+        description: newTask.description.trim(),
+        dueAt: newTask.dueAt,
+        linkedproject: newTask.linkedproject || "",
+        priority: newTask.priority,
+      });
+      const created = extractResponsePayload(res, "message");
+      if (created && created._id) {
+        upsertResourceItem("tasks", created, { prepend: true });
       }
-    };
-    fetchProjects();
-  }, [employee]);
+      notifySuccess(`Task assigned to ${employee?.name || "employee"}`);
+      setNewTask({
+        title: "",
+        linkedproject: "",
+        dueAt: "",
+        priority: "Medium",
+        description: "",
+      });
+      setTaskModalOpen(false);
+    } catch (error) {
+      notifyError(error, "Could not schedule task");
+    } finally {
+      setTaskSaving(false);
+    }
+  };
 
-   useEffect(() => {
-    const fetchUsers = async () => {
-      try {
-        const response = await axios.get(
-          `${API_URL}admin/getalluser`,
-          { withCredentials: true }
-        );
-        const allUsersData = response.data.message;
-        setAllusers(allUsersData);
-    
-
-        if (!projects.length) return;
-        const combined = projects.map((proj) => {
-          const assignedEmployees = allUsersData.filter((user) =>
-            proj.employeeAlloted.includes(user._id)
-          );
-         const leader =
-            allUsersData.find((u) => u._id === proj.projectleader) || null;
-          return {
-            ...proj,
-            teamMembers: assignedEmployees,
-            projectLeader: leader,
-          };
-        });
-        setProjectsWithEmployees(combined);
-      } catch (error) {
-        console.error('Error fetching users:', error.message);
+  const handleTaskStatusChange = async (taskId, nextStatus) => {
+    try {
+      const res = await apiClient.put(`admin/updatetask/${taskId}`, {
+        status: nextStatus,
+      });
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("tasks", updated);
+        setSelectedTask(updated);
       }
-    };
-    if (projects.length > 0) fetchUsers();
-  }, [projects]);
+      notifySuccess(`Task updated to ${nextStatus}`);
+    } catch (error) {
+      notifyError(error, "Could not update task status");
+    }
+  };
 
-  //  const sendmail = async() =>{ 
-  //   try { 
-  //     const response = await axios.post("https://humanity-website-91b09b541030.herokuapp.com/api/v1/manager/sendmail",{
-  //        message:message, email:employee.email 
-  //       },{withCredentials:true}) 
-  //       console.log(response) 
-  //       toast.success("Mail sent Successfully")
-  //     } 
-  //       catch (error) { 
-  //         console.log("Error in sending mail",error.message) 
-  //         toast.error("Mail cannot be sent")
-  //       }finally{ 
-  //         setMessage(""); setShowModal(false);
-  //        } }
-
-  // const handleTaskSubmit = async() =>{ 
-  //   try { 
-  //     setLoading(true)
-  //     console.log(taskData)
-  //     const response = await axios.post("https://humanity-website-91b09b541030.herokuapp.com/api/v1/manager/assigntask",taskData,{withCredentials:true}) 
-  //     console.log(response) 
-  //   } catch (error) { 
-  //     console.log("Error in assigning task",error.message) 
-  //     toast.error("Task cannot be assigned")
-  //   }finally{ 
-  //     setShowTaskModal(false) 
-  //     toast.success("Task Assigned Successfully")
-  //     setLoading(false)
-  //     window.location.reload();
-
-  //   } }
-
-//     const handlestatus = async() =>{
-//       try{
-//         setLoading(true)
-//         const response = await axios.put("https://humanity-website-91b09b541030.herokuapp.com/api/v1/manager/updatedetails",{
-//           id:id,
-//           status:status
-//         },{withCredentials:true})
-//         console.log(response)
-//         if (status === "Terminated") {
-//              toast.success("Employee terminated successfully.");
-//              navigate("/manager/dashboard");
-//            return;
-// }
-//       }catch(error){
-//        console.log("Error occured in updating details",error.message)
-//        toast.success("Something went wrong")
-//       }finally{
-//         setLoading(false)
-//       }
-//     }
-
-//   const openModal = (task) => {
-//   setSelectedTask(task);
-//   setShowModal(true);
-// };
-
-const updateTaskStatus = async (taskId, newStatus) => {
-  try {
-    await axios.put(
-      `${API_URL}employee/updatetask/${taskId}`,
-      { status: newStatus },
-      { withCredentials: true }
+  if ((isLoading || singleLoading) && !employee) {
+    return (
+      <div className={styles.page}>
+        <div className={styles.container}>
+          <DetailPageSkeleton />
+        </div>
+      </div>
     );
-
-    // update pending list
-    setincompletedtasks(prev =>
-      prev
-        .map(t =>
-          t._id === taskId ? { ...t, status: newStatus } : t
-        )
-        .filter(t => t.status !== "Completed")
-    );
-
-    // update completed list
-    setcompletedtasks(prev => {
-      const updatedTask =
-        incompletedtasks.find(t => t._id === taskId);
-
-      if (newStatus === "Completed" && updatedTask) {
-        return [...prev, { ...updatedTask, status: "Completed" }];
-      }
-
-      return prev;
-    });
-
-    toast.success("Task status updated");
-  } catch (err) {
-    toast.error("Failed to update task");
   }
-};
 
+  if (!employee) {
+    return (
+      <div className={styles.page}>
+        <div className={styles.container}>
+          <div className={styles.emptyCard}>
+            <h2>Employee Not Found</h2>
+            <p>This employee profile may have been deleted or the ID is invalid.</p>
+            <button
+              type="button"
+              className={styles.primaryBtn}
+              onClick={() => navigate("/people/employees")}
+            >
+              Back to Employees
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-
-  if (loading) return <div className="loading">Loading employee details...</div>;
-  if (!employee) return <div className="error">Employee not found</div>;
+  const displayedTasks = taskTab === "active" ? activeTasks : completedTasks;
 
   return (
-    <>
-    <div className="employee-details-container">
-      {/* <ManagerSidebar activeItem="Dashboard" toggler={toggleon} settoggler={setToggleon} /> */}
-      {/* Header */}
-      <header className="dashboard-header">
-        <div className="dashboard-header-logo">
-          <Menu size={24} onClick={() => { setToggleon(!toggleon); }} />
-          <div className="sidebar-logo">
-            {/* <HumanityFounderNavbarLogo /> */}
-          </div>
-        </div>
-      </header>
-      <div className="employee-details-name">
-        <div className="name">
-          <span className="empdetail-name">{employee?.name}</span>
-          <span className="empdetail-designation">
-  {employee.designation?.name}
-</span>
-
-        </div>
-        <div className="buttons">
-          <button className="edit" onClick={()=>{setShowModal(true)}}>{loading?"Sending Mail...":"Send Mail"}</button>
-          <button className="schedule" onClick={()=>{setShowTaskModal(true)}}>{loading?"Scheduling Task...":"Schedule Task"}</button>
-        </div>
-      </div>
-      <div className="employee-details-twodiv">
-        <div className="employee-personal-details">
-          <div className="employee-details-image">
-            <img src={employee?.profilepicture} alt="/" className="personal-details-image" />
-          </div>
-          <span className="empdetail-name">{employee?.name}</span>
-          <span className="empdetail-designation">{employee?.designation?.name}</span>
-          <span className="employee-details-althree">
-            <Calendar size={18} />Started {new Date(employee?.createdAt).toLocaleDateString()}
-          </span>
-          <div className="employee-details-email"><Mail size={20} color="purple" />{employee?.email}</div>
-          {/* <div className="employee-details-email"><Phone size={20} color="purple" />{employee.phonenumber}</div>
-          <div className="employee-details-email"><Send size={20} color="purple" />{employee.telegramid}</div> */}
-          <div className="change-status">
-            <h3>Change Status</h3>
-            <select
-              className="status-dropdown"
-              value={status}
-              onChange={(e) => setStatus(e.target.value)}
-            >
-              <option value="">{employee?.status}</option>
-              <option value="Active & Unpaid">Active & Unpaid</option>
-              <option value="Active & Paid">Active & Paid</option>
-              <option value="Terminated">Terminated</option>
-            </select>
-            <button className="save-changes" >{loading?"Saving":"Save Changes"}</button>
-          </div>
-        </div>
-        <div className="employee-generated-details">
- <div className="ai-generated-summary">
-  <h4>
-    <BotMessageSquare size={24} color="purple" /> AI Generated Summary
-  </h4>
-  <span className="sub-head">Performance insights and highlights</span>
-
-  {/* ✅ Show Generate / Regenerate button */}
-  {!summaryLoading && (
-    <button
-      className="generate-summary-btn"
-      onClick={async () => {
-        try {
-          setSummaryLoading(true);
-          const res = await axios.post(
-            "https://humanity-website-91b09b541030.herokuapp.com/api/v1/manager/getaisummary",
-            { id: employee._id },
-            { withCredentials: true }
-          );
-
-          const newSummary =
-            res.data?.data?.summary || "No summary available yet.";
-          setAiSummary(newSummary);
-
-          // ✅ Also update employee in state so next render knows summary exists
-          setEmployee((prev) => ({ ...prev, aisummary: newSummary }));
-        } catch (error) {
-          console.error("Error generating AI summary:", error);
-          setAiSummary("AI summary generation failed or quota exceeded.");
-        } finally {
-          setSummaryLoading(false);
-        }
-      }}
-    >
-      {employee.aisummary ? "Regenerate Summary" : "Generate Summary"}
-    </button>
-  )}
-
-  <div className="summary">
-    {summaryLoading ? (
-      <p>Generating AI summary... ⏳</p>
-    ) : employee.aisummary || aiSummary ? (
-      <div className="ai-summary-markdown">
-        {/* <ReactMarkdown>
-          {aiSummary || employee.aisummary}
-        </ReactMarkdown> */}
-      </div>
-    ) : (
-      <p>No summary available. Click “Generate Summary” to create one.</p>
-    )}
-  </div>
-</div>
-
-
-          <div className="employee-details-tasks">
-             <h4 className="employee-details-tasks-head"><Clock size={24} color="purple" />Tasks</h4>
-            <span className="sub-head">{completedtasks?.length} completed , {incompletedtasks?.length} Pending</span>
-            <span className="sub-head"><CircleDot size={20} color="red"/>Pending and In Progress</span>
-            <div className="incompleted-tasks">
-  {incompletedtasks.length > 0 ? (
-    incompletedtasks.map((task, i) => (
-      <div key={i} className="task-card pending" >
-        <div className="task-main">
-          <h4 className="task-title">{task.title}</h4>
-          <span
-            className={`task-status ${
-              task.status==="Completed" ? "completed-badge" : "pending-badge"
-            }`}
+    <div className={styles.page}>
+      <div className={styles.container}>
+        <div className={styles.topNav}>
+          <button
+            type="button"
+            className={styles.backBtn}
+            onClick={() => navigate("/people/employees")}
           >
-            {task.status}
-          </span>
-        </div>
+            <ArrowLeft size={16} /> Back to Employees
+          </button>
 
-        <div className="task-sub">
-          <p className="task-project">
-            <a href="/" className="project-link">
-              {task.linkedProject || "No Project Linked"}
-            </a>
-          </p>
-          <p className="task-dates">
-            <Calendar size={14} /> {task.assigneddate} →{" "}
-            {new Date(
-              new Date(task.assigneddate).getTime() +
-                Number(task.duration || 0) * 24 * 60 * 60 * 1000
-            ).toISOString().split("T")[0]}
-          </p>
-        </div>
-
-        <div className="task-details">{task.details}</div>
-      </div>
-    ))
-  ) : (
-    <p className="empty-task">No pending tasks 🎉</p>
-  )}
-</div>
-
-<span className="sub-head">
-  <Clock size={16} color="green" /> Completed
-</span>
-<div className="completed-tasks">
-  {completedtasks.length > 0 ? (
-    completedtasks.map((task, i) => (
-      <div key={i} className="task-card completed" >
-        <div className="task-main">
-          <h4 className="task-title">{task.title}</h4>
-          <span className="completed-badge">Completed</span>
-        </div>
-
-        <div className="task-sub">
-          <p className="task-project">
-            <a href="/" className="project-link">
-              {task.linkedProject || "No Project Linked"}
-            </a>
-          </p>
-          <p className="task-dates">
-            <Calendar size={14} /> {task.assigneddate} →{" "}
-            {new Date(
-              new Date(task.assigneddate).getTime() +
-                Number(task.duration || 0) * 24 * 60 * 60 * 1000
-            ).toISOString().split("T")[0]}
-          </p>
-        </div>
-
-        <div className="task-details">{task.details}</div>
-      </div>
-    ))
-  ) : (
-    <p className="empty-task">No completed tasks yet</p>
-  )}
-</div>
-
-
+          <div className={styles.actionGroup}>
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              onClick={() => setMailOpen(true)}
+            >
+              <Mail size={15} /> Send Email
+            </button>
+            <button
+              type="button"
+              className={styles.primaryBtn}
+              onClick={() => setTaskModalOpen(true)}
+            >
+              <Plus size={15} /> Assign Task
+            </button>
           </div>
-          <div className="employee-details-projects">
-            <h4 className="employee-details-tasks-head"><Folder size={24} color="purple" />Projects</h4>
-            <span className="sub-head">{projects.length} ongoing initiatives</span>
-            <div className="projects-grid">
-  {projectsWithEmployees.length > 0 ? (
-    projectsWithEmployees.map((project, i) => (
-      <div key={i} className="project-card-detailed">
-        <div className="project-header">
-          <div>
-            <h3 className="project-title">{project.title}</h3>
-            <p className="project-dates">
-              {new Date(project.startDate).toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-              })}{" "}
-              –{" "}
-              {new Date(project.endDate).toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-              })}
-            </p>
-          </div>
-          <img
-            src={
-              project.projectLeader?.profilepicture ||
-              "https://cdn-icons-png.flaticon.com/512/149/149071.png"
-            }
-            alt="leader"
-            className="leader-avatar"
-          />
         </div>
 
-        <div className="team-section">
-          <p className="team-title">
-            <Send size={16} color="#9333EA" /> Team Members
-          </p>
-          <div className="team-list">
-            {project.teamMembers.length > 0 ? (
-              project.teamMembers.map((member, j) => (
-                <div key={j} className="team-member">
-                  <img
-                    src={
-                      member.profilepicture ||
-                      "https://cdn-icons-png.flaticon.com/512/149/149071.png"
-                    }
-                    alt={member.name}
-                    className="team-avatar"
-                  />
-                  <div>
-                    <p className="member-name">{member.name}</p>
-                    <p className="member-role">{member.designation}</p>
-                  </div>
-                </div>
-              ))
+        {/* Hero Profile Card */}
+        <div className={styles.heroCard}>
+          <div className={styles.heroLeft}>
+            {employee.profilepicture ? (
+              <img
+                src={employee.profilepicture}
+                alt={employee.name}
+                className={styles.heroAvatar}
+              />
             ) : (
-              <p className="no-members">No members assigned yet.</p>
+              <div className={styles.heroAvatarFallback}>
+                {getInitials(employee.name)}
+              </div>
             )}
+            <div>
+              <div className={styles.nameRow}>
+                <h1>{employee.name}</h1>
+                <span className={styles.statusChip}>{employee.status || "Active"}</span>
+              </div>
+              <p className={styles.roleLine}>
+                {employee.role || employee?.designation?.name || "Employee"} ·{" "}
+                {employee.department || "General"} · ID: {employee.empid || "—"}
+              </p>
+              <div className={styles.contactStrip}>
+                <span>
+                  <Mail size={14} /> {getUserEmail(employee)}
+                </span>
+                <span>
+                  <Phone size={14} /> {employee.phone || "No phone"}
+                </span>
+                <span>
+                  <UserCheck size={14} /> Manager: {managerObj?.name || "Unassigned"}
+                </span>
+              </div>
+            </div>
           </div>
-          <p className="project-lead">
-            Led by{" "}
-            <span>
-              {project.projectLeader?.name || "Unassigned Leader"}
-            </span>
-          </p>
+
+          <div className={styles.heroRight}>
+            <label>Account Status</label>
+            <div className={styles.statusControls}>
+              <select
+                value={empStatus}
+                onChange={(e) => setEmpStatus(e.target.value)}
+              >
+                <option value="Onboarding">Onboarding</option>
+                <option value="Active">Active</option>
+                <option value="Active & Paid">Active &amp; Paid</option>
+                <option value="Active & Unpaid">Active &amp; Unpaid</option>
+                <option value="On Leave">On Leave</option>
+                <option value="Terminated">Terminated</option>
+              </select>
+              <button
+                type="button"
+                className={styles.primaryBtn}
+                onClick={handleStatusUpdate}
+                disabled={statusSaving}
+              >
+                {statusSaving ? "Saving..." : "Update"}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* KPI Row */}
+        <div className={styles.kpiRow}>
+          <div className={styles.kpiCard}>
+            <div className={styles.kpiHead}>
+              <span>Performance Score</span>
+              <TrendingUp size={17} color="#6D78FF" />
+            </div>
+            <h3>
+              {latestScore?.score != null ? `${Math.round(latestScore.score)}%` : "—"}
+            </h3>
+            <small>{latestScore ? "Latest recorded cycle" : "No score logged yet"}</small>
+          </div>
+
+          <div className={styles.kpiCard}>
+            <div className={styles.kpiHead}>
+              <span>Tasks Completion</span>
+              <CheckCircle2 size={17} color="#10B981" />
+            </div>
+            <h3>
+              {completedTasks.length} / {employeeTasks.length}
+            </h3>
+            <small>{activeTasks.length} pending or in review</small>
+          </div>
+
+          <div className={styles.kpiCard}>
+            <div className={styles.kpiHead}>
+              <span>Logged Hours</span>
+              <Clock size={17} color="#38BDF8" />
+            </div>
+            <h3>{totalHoursLogged}</h3>
+            <small>{employeeAttendance.length} attendance sessions</small>
+          </div>
+
+          <div className={styles.kpiCard}>
+            <div className={styles.kpiHead}>
+              <span>Red Flags &amp; Risks</span>
+              <ShieldAlert size={17} color="#F87171" />
+            </div>
+            <h3>{myFlags.length}</h3>
+            <small>{employeeReports.length} recent daily reports</small>
+          </div>
+        </div>
+
+        {/* Main Two-Column Grid */}
+        <div className={styles.contentGrid}>
+          {/* Tasks Section */}
+          <div className={styles.panel}>
+            <div className={styles.panelHead}>
+              <h3>Assigned Tasks</h3>
+              <div className={styles.tabGroup}>
+                <button
+                  type="button"
+                  className={taskTab === "active" ? styles.tabActive : ""}
+                  onClick={() => setTaskTab("active")}
+                >
+                  Open ({activeTasks.length})
+                </button>
+                <button
+                  type="button"
+                  className={taskTab === "completed" ? styles.tabActive : ""}
+                  onClick={() => setTaskTab("completed")}
+                >
+                  Completed ({completedTasks.length})
+                </button>
+              </div>
+            </div>
+
+            <div className={styles.list}>
+              {displayedTasks.length === 0 ? (
+                <p className={styles.emptyText}>No tasks in this view.</p>
+              ) : (
+                displayedTasks.map((t) => {
+                  const proj = allProjects.find(
+                    (p) => String(p._id) === String(t.projectId)
+                  );
+                  return (
+                    <div
+                      key={t._id}
+                      className={styles.taskRow}
+                      onClick={() => setSelectedTask(t)}
+                    >
+                      <div>
+                        <h4>{t.title}</h4>
+                        <p>
+                          {proj?.projectname || "Standalone Task"} · Due{" "}
+                          {formatDateShort(t.dueAt)}
+                        </p>
+                      </div>
+                      <div className={styles.taskBadges}>
+                        <span className={`${styles.pill} ${styles[t.priority?.toLowerCase()] || ""}`}>
+                          {t.priority || "Medium"}
+                        </span>
+                        <span className={styles.statusPill}>{t.status}</span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Projects & Recent Daily Reports */}
+          <div className={styles.rightStack}>
+            <div className={styles.panel}>
+              <div className={styles.panelHead}>
+                <h3>
+                  <FolderKanban size={17} /> Assigned Projects ({employeeProjects.length})
+                </h3>
+              </div>
+              <div className={styles.list}>
+                {employeeProjects.length === 0 ? (
+                  <p className={styles.emptyText}>Not mapped to any projects yet.</p>
+                ) : (
+                  employeeProjects.map((proj) => (
+                    <div
+                      key={proj._id}
+                      className={styles.taskRow}
+                      onClick={() => navigate(`/projects/${proj._id}`)}
+                    >
+                      <div>
+                        <h4>{proj.projectname}</h4>
+                        <p>
+                          {formatDateShort(proj?.timeline?.startDate)} →{" "}
+                          {formatDateShort(proj?.timeline?.endDate)}
+                        </p>
+                      </div>
+                      <span className={styles.statusPill}>
+                        {proj?.progress?.percent || 0}% ·{" "}
+                        {proj?.progress?.status || "Active"}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className={styles.panel}>
+              <div className={styles.panelHead}>
+                <h3>
+                  <Calendar size={17} /> Recent Daily Reports ({employeeReports.length})
+                </h3>
+              </div>
+              <div className={styles.list}>
+                {employeeReports.length === 0 ? (
+                  <p className={styles.emptyText}>No daily reports submitted yet.</p>
+                ) : (
+                  employeeReports.map((rep) => (
+                    <div key={rep._id} className={styles.reportItem}>
+                      <div className={styles.reportTop}>
+                        <strong>{formatDateShort(rep.date || rep.createdAt)}</strong>
+                        <span className={styles.statusPill}>Submitted</span>
+                      </div>
+                      <p>{rep.summary || rep.workDone || rep.description || "Daily summary logged"}</p>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-    ))
-  ) : (
-    <p className="empty-projects">No projects assigned yet.</p>
-  )}
-</div>
 
-          </div>
-          <div className="employee-details-dailyupdates">
-            <h4 className="employee-details-tasks-head"><Calendar size={24} color="purple" />Daily Updates</h4>
-            <span className="sub-head">
-  {new Date().toLocaleString("default", { month: "long", year: "numeric" })} activity log
-</span>
-              <div className="calendar-container">
-    <div className="calendar-weekdays">
-      {["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map((day) => (
-        <div key={day} className="calendar-weekday">{day}</div>
-      ))}
-    </div>
-
-   <div className="calendar-grid">
-  {Array.from(
-    { length: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate() },
-    (_, i) => {
-      const date = new Date(new Date().getFullYear(), new Date().getMonth(), i + 1);
-      const formatted = date.toISOString().split("T")[0];
-      const hasUpdate = employee?.updates?.some(
-        (u) => new Date(u.date).toISOString().split("T")[0] === formatted
-      );
-      const today = new Date();
-      const isFuture = date > today;
-
-      return (
+      {/* SEND MAIL MODAL */}
+      {mailOpen && (
         <div
-          key={i}
-          className={`calendar-day ${
-            isFuture ? "day-future" : hasUpdate ? "day-updated" : "day-missed"
-          }`}
-          onClick={() => {
-            if (isFuture) return; // prevent clicking future days
-            const update = employee.updates.find(
-              (u) => new Date(u.date).toISOString().split("T")[0] === formatted
-            );
-            if (update) {
-              setSelectedUpdate({
-                date: formatted,
-                projectname: update.projectname,
-                text: update.description || "No details provided",
-              });
-              setShowUpdateModal(true);
-            }
-          }}
+          className={styles.overlay}
+          onClick={() => !mailSending && setMailOpen(false)}
+          role="dialog"
+          aria-modal="true"
         >
-          {i + 1}
+          <form
+            className={styles.modal}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSendMail}
+          >
+            <div className={styles.modalHead}>
+              <h3>Send Email to {employee.name}</h3>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => !mailSending && setMailOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p className={styles.modalSub}>To: {getUserEmail(employee)}</p>
+
+            <div className={styles.field}>
+              <label>Subject *</label>
+              <input
+                type="text"
+                value={mailForm.subject}
+                onChange={(e) => setMailForm({ ...mailForm, subject: e.target.value })}
+                placeholder="Performance review / Task check-in"
+                required
+              />
+            </div>
+
+            <div className={styles.field}>
+              <label>Message *</label>
+              <textarea
+                rows={5}
+                value={mailForm.message}
+                onChange={(e) => setMailForm({ ...mailForm, message: e.target.value })}
+                placeholder="Write your message..."
+                required
+              />
+            </div>
+
+            <div className={styles.modalFooter}>
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                onClick={() => setMailOpen(false)}
+                disabled={mailSending}
+              >
+                Cancel
+              </button>
+              <button type="submit" className={styles.primaryBtn} disabled={mailSending}>
+                <Send size={14} /> {mailSending ? "Sending..." : "Send Mail"}
+              </button>
+            </div>
+          </form>
         </div>
-      );
-    }
-  )}
-</div>
+      )}
 
-  </div>
+      {/* ASSIGN TASK MODAL */}
+      {taskModalOpen && (
+        <div
+          className={styles.overlay}
+          onClick={() => !taskSaving && setTaskModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            className={styles.modal}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleScheduleTask}
+          >
+            <div className={styles.modalHead}>
+              <h3>Assign Task to {employee.name}</h3>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => !taskSaving && setTaskModalOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
 
-  {showUpdateModal && (
-    <div className="update-modal">
-      <div className="update-modal-content">
-        <h4>Update on {selectedUpdate?.date}</h4>
-        <p className="p1-name">{selectedUpdate?.projectname}</p>
-        <p className="p2-name">{selectedUpdate?.text}</p>
-        <button onClick={() => setShowUpdateModal(false)}>Close</button>
-      </div>
-    </div>
-  )}
+            <div className={styles.field}>
+              <label>Task Title *</label>
+              <input
+                type="text"
+                value={newTask.title}
+                onChange={(e) => setNewTask({ ...newTask, title: e.target.value })}
+                placeholder="Implement authentication audit"
+                required
+              />
+            </div>
 
+            <div className={styles.twoColField}>
+              <div className={styles.field}>
+                <label>Linked Project</label>
+                <select
+                  value={newTask.linkedproject}
+                  onChange={(e) =>
+                    setNewTask({ ...newTask, linkedproject: e.target.value })
+                  }
+                >
+                  <option value="">Standalone Task</option>
+                  {allProjects.map((p) => (
+                    <option key={p._id} value={p._id}>
+                      {p.projectname}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className={styles.field}>
+                <label>Priority *</label>
+                <select
+                  value={newTask.priority}
+                  onChange={(e) => setNewTask({ ...newTask, priority: e.target.value })}
+                >
+                  <option value="Low">Low</option>
+                  <option value="Medium">Medium</option>
+                  <option value="High">High</option>
+                  <option value="Critical">Critical</option>
+                </select>
+              </div>
+            </div>
+
+            <div className={styles.field}>
+              <label>Due Date *</label>
+              <input
+                type="date"
+                value={newTask.dueAt}
+                onChange={(e) => setNewTask({ ...newTask, dueAt: e.target.value })}
+                required
+              />
+            </div>
+
+            <div className={styles.field}>
+              <label>Description *</label>
+              <textarea
+                rows={4}
+                value={newTask.description}
+                onChange={(e) =>
+                  setNewTask({ ...newTask, description: e.target.value })
+                }
+                placeholder="Expected deliverables and acceptance notes"
+                required
+              />
+            </div>
+
+            <div className={styles.modalFooter}>
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                onClick={() => setTaskModalOpen(false)}
+                disabled={taskSaving}
+              >
+                Cancel
+              </button>
+              <button type="submit" className={styles.primaryBtn} disabled={taskSaving}>
+                {taskSaving ? "Assigning..." : "Create & Assign"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* TASK INSPECT MODAL */}
+      {selectedTask && (
+        <div
+          className={styles.overlay}
+          onClick={() => setSelectedTask(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalHead}>
+              <h3>{selectedTask.title}</h3>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => setSelectedTask(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p className={styles.modalSub}>Due {formatDateShort(selectedTask.dueAt)}</p>
+            <p className={styles.taskDesc}>{selectedTask.description}</p>
+
+            <div className={styles.field}>
+              <label>Update Task Status</label>
+              <select
+                value={selectedTask.status}
+                onChange={(e) =>
+                  handleTaskStatusChange(selectedTask._id, e.target.value)
+                }
+              >
+                <option value="Pending">Pending</option>
+                <option value="In Progress">In Progress</option>
+                <option value="In Review">In Review</option>
+                <option value="Completed">Completed</option>
+              </select>
+            </div>
+
+            <div className={styles.modalFooter}>
+              <button
+                type="button"
+                className={styles.primaryBtn}
+                onClick={() => setSelectedTask(null)}
+              >
+                Done
+              </button>
+            </div>
           </div>
-        
         </div>
-      </div>
+      )}
     </div>
-    {/* <ScheduleTaskModal
-  isOpen={showTaskModal}
-  onClose={() => setShowTaskModal(false)}
-  employeeName={employee.name}
-  taskData={taskData}
-  setTaskData={setTaskData}
-  projects={projects}
- 
-/> */}
-{/* <SendMailModal
-  isOpen={showModal}
-  onClose={() => setShowModal(false)}
-  employeeName={employee.name}
-  message={message}
-  setMessage={setMessage}
-  
-/> */}
-
- {showModal && selectedTask && (
-  <div className="modal-overlay" onClick={() => setShowModal(false)}>
-    <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-
-      <h2 className="modal-title">{selectedTask.title}</h2>
-
-      <p className="modal-description">{selectedTask.details}</p>
-
-      <div className="modal-meta">
-        <p><strong>Assigned:</strong> {new Date(selectedTask.assigneddate).toLocaleDateString("en-GB")}</p>
-        <p><strong>Linked Project:</strong> {selectedTask.linkedProject}</p>
-        <p><strong>Status:</strong> {selectedTask.status}</p>
-      </div>
-
-      <div className="modal-actions">
-        <label className="status-label">Change Status:</label>
-       <select
-  className="status-select"
-  value={selectedTask.status}
-  onChange={(e) => {
-    const newStatus = e.target.value;
-
-    // Update modal instantly (UI responsiveness)
-    setSelectedTask((prev) => ({ ...prev, status: newStatus }));
-
-    // Update backend + main task list
-    
-  }}
->
-  <option value="Pending">Pending</option>
-  <option value="In Progress">In Progress</option>
-  <option value="Completed">Completed</option>
-</select>
-
-      </div>
-
-      <button className="close-modal" onClick={() =>{ setShowModal(false)
-          window.location.reload();
-      }}>
-        Change Status
-      </button>
-
-    </div>
-  </div>
-)}
-    </>
   );
 };
 

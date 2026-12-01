@@ -1,937 +1,878 @@
-import React, { useEffect, useMemo, useState } from "react";
-import styles from "../CSS/Ticketpage.module.css"; // adjust path to your project
-import { ChartNoAxesCombined, Clock, Filter, LayoutDashboard, Pencil, Search, Ticket } from "lucide-react";
-import axios from "axios";
-import { API_URL } from "../../config";
-import {useNavigate} from "react-router-dom"
-import { toast } from "react-toastify";
+import React, { useMemo, useState } from "react";
+import styles from "../CSS/Ticketpage.module.css";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Ticket as TicketIcon,
+  UserPlus,
+  X,
+} from "lucide-react";
 import { InfoTooltip } from "./InfoTooltip";
+import { KpiRowSkeleton, TableSkeleton } from "./AdminSkeleton";
+import { useAdminData, useAdminResources } from "../context/AdminDataContext";
+import {
+  apiClient,
+  extractResponsePayload,
+  formatDateTimeShort,
+  formatHours,
+  getInitials,
+  notifyError,
+  notifySuccess,
+} from "../utils/apiClient";
 
-
+const CATEGORY_COLORS = {
+  Access: "#7C3AED",
+  Payroll: "#10B981",
+  Hardware: "#F97316",
+  Software: "#3B82F6",
+  Bug: "#EF4444",
+};
 
 const Ticketpage = () => {
-     const[active,setActive]=useState("dashboard")
-     const [roles,setRole] = useState([]);
-    const[tickets,setTickets]=useState([])
-    const[users,setusers]=useState([])
-    const [search, setSearch] = useState("");
-    const [filterCategory, setFilterCategory] = useState("");
-    const [filterStatus, setFilterStatus] = useState("");
-    const[details,setdetails]=useState(false)
-    const[ticket,setticket]=useState({})
-    const[activestatus,setactivestatus]=useState("")
-    const[comment,setComment]=useState("")
-    const [assignPopup, setAssignPopup] = useState(false);
-const [selectedEmployee, setSelectedEmployee] = useState("");
-const [createTicketOpen, setCreateTicketOpen] = useState(false);
-// const[selectedticket,setselectedticket]=useState({})
-const[comments1,setComments1]=useState([])
+  const [activeTab, setActiveTab] = useState("dashboard"); // dashboard | allticket
+  const [selectedTicketId, setSelectedTicketId] = useState(null);
 
-const [pageLoading, setPageLoading] = useState(true);
-const [actionLoading, setActionLoading] = useState(false);
+  const [search, setSearch] = useState("");
+  const [filterCategory, setFilterCategory] = useState("");
+  const [filterStatus, setFilterStatus] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
 
+  const [commentText, setCommentText] = useState("");
+  const [sendingComment, setSendingComment] = useState(false);
 
-const [newTicket, setNewTicket] = useState({
-  title: "",
-  category: "",
-  priority: "",
-  description: "",
-});
+  const [assignPopup, setAssignPopup] = useState(false);
+  const [selectedEmployee, setSelectedEmployee] = useState("");
+  const [assigning, setAssigning] = useState(false);
 
-const [creating, setCreating] = useState(false);
+  const [createTicketOpen, setCreateTicketOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({
     title: "",
-    category: "",
-    priority: "",
+    category: "Software",
+    priority: "Medium",
     description: "",
   });
 
-  const [loading, setLoading] = useState(false);
+  const { upsertResourceItem } = useAdminData();
+  const { data, isLoading, isRefreshing, refresh } = useAdminResources([
+    "tickets",
+    "employees",
+    "roles",
+  ]);
 
+  const tickets = Array.isArray(data.tickets) ? data.tickets : [];
+  const users = Array.isArray(data.employees) ? data.employees : [];
 
-  // const handleselect = (id)=>{
-  //   const tick = tickets.find((t)=>t._id === id)
-  //   setselectedticket(tick)
-  // }
-  const handleCreate = async () => {
-  if (!form.title || !form.category || !form.priority || !form.description) {
-    toast.error("Please fill all fields");
-    return;
-  }
+  const activeTicket = useMemo(
+    () => tickets.find((t) => String(t._id) === String(selectedTicketId)) || null,
+    [tickets, selectedTicketId]
+  );
 
-  try {
-    setLoading(true);
-
-    await axios.post(
-      `${API_URL}admin/createticket`,
-      {
-        title: form.title,
-        category: form.category,
-        priority: form.priority,
-        details: form.description,
-      },
-      { withCredentials: true }
-    );
-
-    toast.success("Ticket Created Successfully");
-
-    setCreateTicketOpen(false);
-    setForm({ title: "", category: "", priority: "", description: "" });
-
-    await fetchTickets(); // 🔥 AUTO REFRESH
-    setActive("allticket"); // move user to tickets
-
-  } catch (error) {
-    toast.error("Failed to create ticket");
-  } finally {
-    setLoading(false);
-  }
-};
-
-
-
-    const navigate = useNavigate()
-
-   
-    const fetchemployees = async () => {
-      try {
-        const response = await axios.get(
-          `${API_URL}admin/getalluser`,
-          { withCredentials: true }
-        );
-
-        console.log(response.data);
-        console.log(response.data.message[0].status)
-        setusers(response.data.message); 
-      } catch (error) {
-        console.log("Error fetching employees:", error.message);
-      }
-    };
-
-    const fetchTickets = async () => {
-  try {
-    const response = await axios.get(
-      `${API_URL}admin/gettickets`
-    );
-    setTickets(response.data.data);
-  } catch (error) {
-    toast.error("Failed to load tickets");
-  }
-};
-
-useEffect(() => {
-  const init = async () => {
-    setPageLoading(true);
-    await Promise.all([fetchemployees(), fetchTickets()]);
-    setPageLoading(false);
-  };
-  init();
-}, []);
-
-
-  
   const stats = useMemo(() => {
-    const open = tickets.filter(t => t.status === "Open").length;
-    const inProgress = tickets.filter(t => t.status === "In Progress").length;
-    const resolved = tickets.filter(t => t.status === "Resolved & Closed").length;
-    const urgent = tickets.filter(t => t.priority === "High" || t.priority === "Urgent").length;
+    const open = tickets.filter((t) => t.status === "Open").length;
+    const inProgress = tickets.filter((t) => t.status === "In Progress").length;
+    const resolved = tickets.filter((t) => t.status === "Resolved & Closed").length;
+    const urgent = tickets.filter(
+      (t) =>
+        (t.priority === "High" || t.priority === "Urgent") &&
+        t.status !== "Resolved & Closed"
+    ).length;
     return { open, inProgress, resolved, urgent };
   }, [tickets]);
 
-  const avgResolutionHours = useMemo(() => {
-    
-    return 2966.2;
-  }, []);
+  const avgResolution = useMemo(() => {
+    const resolved = tickets.filter(
+      (t) => t.status === "Resolved & Closed" && (t.raisedon || t.createdAt)
+    );
+    if (!resolved.length) return "0h";
+    const totalHours = resolved.reduce((sum, t) => {
+      const start = new Date(t.raisedon || t.createdAt).getTime();
+      const end = new Date(t.updatedon || t.updatedAt || Date.now()).getTime();
+      return sum + Math.max((end - start) / (1000 * 60 * 60), 0);
+    }, 0);
+    return formatHours(totalHours / resolved.length);
+  }, [tickets]);
 
   const categoryCounts = useMemo(() => {
     const map = {};
-    tickets.forEach(t => {
-      map[t.category] = (map[t.category] || 0) + 1;
+    tickets.forEach((t) => {
+      const cat = t.category || "General";
+      map[cat] = (map[cat] || 0) + 1;
     });
-    return map;
+    return Object.entries(map);
   }, [tickets]);
 
-  const categoryPalette = {
-    Access: "#7C3AED",
-    Payroll: "#10B981",
-    Hardware: "#F97316",
-    Software: "#3B82F6",
-    Bug: "#EF4444",
+  const filteredTickets = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return tickets.filter((t) => {
+      const raiser = users.find((u) => String(u._id) === String(t.raisedby));
+      const assignee = users.find((u) => String(u._id) === String(t.assignedto));
+
+      const matchesSearch =
+        !q ||
+        t.title?.toLowerCase().includes(q) ||
+        t.category?.toLowerCase().includes(q) ||
+        t.status?.toLowerCase().includes(q) ||
+        raiser?.name?.toLowerCase().includes(q) ||
+        assignee?.name?.toLowerCase().includes(q);
+
+      const matchesCat = filterCategory ? t.category === filterCategory : true;
+      const matchesStatus = filterStatus ? t.status === filterStatus : true;
+
+      return matchesSearch && matchesCat && matchesStatus;
+    });
+  }, [tickets, users, search, filterCategory, filterStatus]);
+
+  const ticketsPerPage = 9;
+  const totalPages = Math.max(1, Math.ceil(filteredTickets.length / ticketsPerPage));
+  const safePage = Math.min(currentPage, totalPages);
+  const currentTickets = filteredTickets.slice(
+    (safePage - 1) * ticketsPerPage,
+    safePage * ticketsPerPage
+  );
+
+  const handleCreate = async (e) => {
+    e?.preventDefault?.();
+    if (!form.title.trim() || !form.category || !form.priority || !form.description.trim()) {
+      notifyError("Please complete all ticket fields");
+      return;
+    }
+
+    try {
+      setCreating(true);
+      const res = await apiClient.post("admin/createticket", {
+        title: form.title.trim(),
+        category: form.category,
+        priority: form.priority,
+        details: form.description.trim(),
+      });
+      const created = extractResponsePayload(res, "message");
+      if (created && created._id) {
+        upsertResourceItem("tickets", created, { prepend: true });
+      }
+      notifySuccess("Support ticket created");
+      setForm({ title: "", category: "Software", priority: "Medium", description: "" });
+      setCreateTicketOpen(false);
+      setActiveTab("allticket");
+    } catch (error) {
+      notifyError(error, "Failed to create ticket");
+    } finally {
+      setCreating(false);
+    }
   };
 
-  const handlestatus = async(status)=>{
-        setactivestatus(status)
-        try {
-            const response = await axios.post(`${API_URL}admin/updatestatus`,{
-                id:ticket._id,
-                status:status
-            },{withCredentials:true})
-            console.log(response)
-            toast.success("Status Updated Successfully")
-            await fetchTickets();
-
-        } catch (error) {
-            toast.error("Status Cannot be Added Successfully")
-        }
-        
-    }
-
-    const sendMessage =async() =>{
-        try {
-            const response = await axios.post(`${API_URL}admin/comment`,{
-                comment:comment,
-                id:ticket._id
-            },{withCredentials:true})
-            console.log(response)
-            toast.success("Comment Added Successfully")
-            setactivestatus("In Progress")
-            
-            setComments1(prev => [...prev, comment]);
-
-            setComment("")
-        } catch (error) {
-            toast.error("Error in adding Comments")
-        }
-    }
-
-    useEffect(()=>{
-        (async()=>{
-           const response = await axios.get(`${API_URL}admin/getroles`)
-           console.log(response)
-           setRole(response.data.message)
-    
-        })()
-       },[])
-
-       const filteredTickets = tickets.filter((ticket) => {
-  const matchesSearch =
-    ticket.title?.toLowerCase().includes(search.toLowerCase()) ||
-    ticket.category?.toLowerCase().includes(search.toLowerCase()) ||
-    ticket.status?.toLowerCase().includes(search.toLowerCase());
-
-  const matchesCategory = filterCategory
-    ? ticket.category === filterCategory
-    : true;
-
-  const matchesStatus = filterStatus
-    ? ticket.status === filterStatus
-    : true;
-
-  return matchesSearch && matchesCategory && matchesStatus;
-});
-
-const ticketsPerPage = 9;
-const [currentPage, setCurrentPage] = useState(1);
-
-const totalPages = Math.ceil(filteredTickets.length / ticketsPerPage);
-
-const currentTickets = filteredTickets.slice(
-  (currentPage - 1) * ticketsPerPage,
-  currentPage * ticketsPerPage
-);
-
-
-
-  return (
-    <>
-    {pageLoading && (
-  <div className={styles.fullLoader}>
-    <div className={styles.spinner}></div>
-    <p>Loading tickets…</p>
-  </div>
-)}
- 
- {!details && (
-    <div className={styles.wholepage}>
-     {/* TOP BAR HEADER LIKE FIGMA UI */}
-<div className={styles.topBar}>
-  <div className={styles.topBarLeft}>
-   
-    <div>
-      <div className={styles.appTitle}>Support / Ticketing System 
-        <InfoTooltip text="Track and resolve employee support and issue requests" />
-      </div>
-      <div className={styles.appSubtitle}>Employee Support Portal</div>
-    </div>
-  </div>
-
-  <div className={styles.topBarRight}>
-    <button
-  className={styles.createTicketBtn}
-  onClick={() => setCreateTicketOpen(true)}
->
-  ＋ Create Ticket
-</button>
-
-  </div>
-</div>
-
-{/* //kip cards */}
-<div className={styles.statsGrid}>
-  <div className={styles.statCard}>
-    <p className={styles.statTitle}>Avg. Response</p>
-    <h2 className={styles.statValue}>
-      {Math.floor(avgResolutionHours / 60)}h {Math.round(avgResolutionHours % 60)}m
-    </h2>
-  </div>
-
-  <div className={styles.statCard}>
-    <p className={styles.statTitle}>Breached SLA</p>
-    <h2 className={styles.statValue}>{stats.urgent}</h2>
-  </div>
-
-  <div className={styles.statCard}>
-    <p className={styles.statTitle}>Due Today</p>
-    <h2 className={styles.statValue}>
-      {
-        tickets.filter(ticket => {
-          if (!ticket.dueDate) return false;
-
-          const today = new Date();
-          const due = new Date(ticket.dueDate);
-
-          return (
-            due.getDate() === today.getDate() &&
-            due.getMonth() === today.getMonth() &&
-            due.getFullYear() === today.getFullYear() &&
-            ticket.status !== "Resolved & Closed"
-          );
-        }).length
+  const handleStatusChange = async (status) => {
+    if (!activeTicket?._id) return;
+    try {
+      const res = await apiClient.post("admin/updatestatus", {
+        id: activeTicket._id,
+        status,
+      });
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("tickets", updated);
       }
-    </h2>
-  </div>
+      notifySuccess(`Ticket marked as ${status}`);
+    } catch (error) {
+      notifyError(error, "Could not update ticket status");
+    }
+  };
 
-  <div className={styles.statCard}>
-    <p className={styles.statTitle}>Resolved</p>
-    <h2 className={styles.statValue}>{stats.resolved}</h2>
-  </div>
-</div>
+  const handleSendComment = async (e) => {
+    e?.preventDefault?.();
+    if (!commentText.trim() || !activeTicket?._id) return;
+    try {
+      setSendingComment(true);
+      const res = await apiClient.post("admin/comment", {
+        id: activeTicket._id,
+        comment: commentText.trim(),
+      });
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("tickets", updated);
+      }
+      setCommentText("");
+      notifySuccess("Comment added");
+    } catch (error) {
+      notifyError(error, "Failed to post comment");
+    } finally {
+      setSendingComment(false);
+    }
+  };
 
-{/* table part */}
-<div className={styles.ticketContainer}>
+  const handleAssignUser = async () => {
+    if (!selectedEmployee || !activeTicket?._id) {
+      notifyError("Select a team member to assign");
+      return;
+    }
+    try {
+      setAssigning(true);
+      const res = await apiClient.post("admin/assign", {
+        id: activeTicket._id,
+        assignedto: selectedEmployee,
+      });
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("tickets", updated);
+      }
+      notifySuccess("Ticket assigned successfully");
+      setSelectedEmployee("");
+      setAssignPopup(false);
+    } catch (error) {
+      notifyError(error, "Error assigning user");
+    } finally {
+      setAssigning(false);
+    }
+  };
 
-    <div className={styles.ticketToolbar}>
+  const getSlaMeta = (t) => {
+    const base = new Date(t.raisedon || t.createdAt || Date.now()).getTime();
+    const elapsedHrs = Math.round((Date.now() - base) / (1000 * 60 * 60));
+    const slaLimit = t.priority === "Urgent" ? 4 : t.priority === "High" ? 12 : 48;
+    const dueHours = slaLimit - elapsedHrs;
+    const label =
+      t.status === "Resolved & Closed"
+        ? "Completed"
+        : dueHours <= 0
+        ? `${Math.abs(dueHours)}h overdue`
+        : `${dueHours}h left`;
+    return { dueHours, label };
+  };
 
-        <div className={styles.searchBox}>
+  if (activeTicket) {
+    const raiser = users.find((u) => String(u._id) === String(activeTicket.raisedby));
+    const assignee = users.find((u) => String(u._id) === String(activeTicket.assignedto));
 
-            <Search size={18} />
+    return (
+      <div className={styles.detailPageWrap}>
+        <div className={styles.detailInner}>
+          <div className={styles.detailTopNav}>
+            <button
+              type="button"
+              className={styles.backToListBtn}
+              onClick={() => setSelectedTicketId(null)}
+            >
+              <ArrowLeft size={16} /> Back to Tickets
+            </button>
 
-            <input
-                type="text"
-                placeholder="Search Employees"
-                value={search}
-                onChange={(e)=>setSearch(e.target.value)}
-            />
-
-        </div>
-
-        <button className={styles.filterBtn}>
-
-            <Filter size={16}/>
-
-            Filters
-
-        </button>
-
-    </div>
-    <div className={styles.desktopview}>
-    <table className={styles.ticketTable}>
-
-        <thead>
-
-        <tr>
-
-            <th>Ticket List</th>
-
-            <th>Categories</th>
-
-            <th>SLA</th>
-
-            <th>Priority</th>
-
-            <th>Assignee</th>
-
-            <th>Status</th>
-
-        </tr>
-
-        </thead>
-
-
-        <tbody>
-
-        {currentTickets.map(ticket=>{
-
-            const assignee = users.find(
-                u=>u._id===ticket.assignedTo
-            );
-
-            const dueHours = ticket.dueHours || 0;
-            const slaText =
-                dueHours<=0
-                ?"Breached"
-                :`${dueHours}h left`;
-
-            return(
-
-                <tr
-                    key={ticket._id}
-                    className={styles.tableRow}
-                    onClick={()=>{
-                        setticket(ticket);
-                        setdetails(true);
-                    }}
-                >
-
-                    <td className={styles.ticketTitle}>
-                        {ticket.title}
-                    </td>
-
-                    <td>{ticket.category}</td>
-
-                    <td
-                    className={
-                        dueHours<=0
-                        ?styles.breached
-                        :styles.remaining
-                    }
-                    >
-                        {slaText}
-                    </td>
-
-                    <td>
-
-                        <span
-                        className={`${styles.priority}
-                        ${
-                            ticket.priority==="High"
-                            ?styles.high
-                            :ticket.priority==="Medium"
-                            ?styles.medium
-                            :styles.low
-                        }`}
-                        >
-
-                            {ticket.priority}
-
-                        </span>
-
-                    </td>
-
-                    <td>
-
-                        {assignee
-                        ?assignee.name
-                        :"Unassigned"}
-
-                    </td>
-
-                    <td>
-
-                        <span
-                        className={
-                            ticket.status==="Resolved & Closed"
-                            ?styles.resolved
-                            :ticket.status==="In Progress"
-                            ?styles.inprogress
-                            :styles.open
-                        }
-                        >
-
-                            {ticket.status}
-
-                        </span>
-
-                    </td>
-
-                </tr>
-
-            )
-
-        })}
-
-        </tbody>
-
-    </table>
-    </div>
-    <div className={styles.mobileView}>
-      {currentTickets.map((ticket) => {
-        const assignee = users.find(
-                u=>u._id===ticket.assignedTo
-            );
-
-            const dueHours = ticket.dueHours || 0;
-            const slaText =
-                dueHours<=0
-                ?"Breached"
-                :`${dueHours}h left`;
-
-                 const initials = assignee
-                        ?assignee.name
-                        :"NA"
-      .split(" ")
-      .map((n) => n[0])
-      .join("");
-    
-        return (
-          <div className={styles.employeeCard} key={ticket._id}>
-            {/* Top */}
-    
-            <div className={styles.cardTop}>
-              <div className={styles.avatar}>
-                {initials}
-              </div>
-    
-              <div className={styles.cardUser}>
-                <h3>{ticket?.title}</h3>
-                <p>{assignee
-                        ?assignee.name
-                        :"NA"}</p>
-              </div>
-            </div>
-    
-            <div className={styles.cardDivider}></div>
-    
-            {/* Details */}
-    
-            <div className={styles.cardGrid}>
-              <div>
-                <span className={styles.cardLabel}>Category</span>
-                <h4>{ticket.category|| "NA"}</h4>
-              </div>
-    
-              <div>
-                <span className={styles.cardLabel}>SLA</span>
-               <span
-                    className={
-                        dueHours<=0
-                        ?styles.breached
-                        :styles.remaining
-                    }
-                    >
-                        {slaText}
-                    </span>
-              </div>
-    
-              <div>
-                <span className={styles.cardLabel}>Priority</span>
-                <span
-                        className={`${styles.priority}
-                        ${
-                            ticket.priority==="High"
-                            ?styles.high
-                            :ticket.priority==="Medium"
-                            ?styles.medium
-                            :styles.low
-                        }`}
-                        >
-
-                            {ticket.priority}
-
-                        </span>
-              </div>
-    
-              <div>
-                <span className={styles.cardLabel}>Status</span>
-                <span
-                        className={
-                            ticket.status==="Resolved & Closed"
-                            ?styles.resolved
-                            :ticket.status==="In Progress"
-                            ?styles.inprogress
-                            :styles.open
-                        }
-                        >
-
-                            {ticket.status}
-
-                        </span>
-              </div>
+            <div className={styles.detailActions}>
+              <button
+                type="button"
+                className={styles.assignBtnDark}
+                onClick={() => {
+                  setSelectedEmployee(activeTicket.assignedto || "");
+                  setAssignPopup(true);
+                }}
+              >
+                <UserPlus size={15} /> {assignee ? `Assigned: ${assignee.name}` : "Assign Staff"}
+              </button>
+              <select
+                className={styles.statusSelectDark}
+                value={activeTicket.status}
+                onChange={(e) => handleStatusChange(e.target.value)}
+              >
+                <option value="Open">Open</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Resolved & Closed">Resolved &amp; Closed</option>
+              </select>
             </div>
           </div>
-        );
-      })}
-    </div>
 
-    <div className={styles.pagination}>
-
-        <p>
-
-            Showing{" "}
-            {(currentPage-1)*ticketsPerPage+1}
-
-            –
-
-            {Math.min(
-                currentPage*ticketsPerPage,
-                filteredTickets.length
-            )}
-
-            {" "}of{" "}
-
-            {filteredTickets.length}
-
-        </p>
-
-        <div className={styles.pageButtons}>
-
-            <button
-            disabled={currentPage===1}
-            onClick={()=>setCurrentPage(p=>p-1)}
-            >
-
-                ❮
-
-            </button>
-
-            {[...Array(totalPages)].map((_,i)=>(
-
-                <button
-                key={i}
-                onClick={()=>setCurrentPage(i+1)}
-                className={
-                    currentPage===i+1
-                    ?styles.activePage
-                    :""
-                }
-                >
-
-                    {i+1}
-
-                </button>
-
-            ))}
-
-            <button
-            disabled={currentPage===totalPages}
-            onClick={()=>setCurrentPage(p=>p+1)}
-            >
-
-                ❯
-
-            </button>
-
-        </div>
-
-    </div>
-
-</div>
-
-
-    </div>
- )}
-   
-{details && (
-  <div className={styles.detailWrapper}>
-
-  {/* BACK BUTTON */}
-  <button className={styles.backBtn} onClick={() => setdetails(false)}>
-    ← Back to Tickets
-  </button>
-
-  <div className={styles.detailGrid}>
-    
-    {/* LEFT MAIN SECTION */}
-    <div className={styles.detailLeft}>
-
-      {/* TITLE CARD */}
-      <div className={styles.detailCard}>
-        <div className={styles.detailTopRow}>
-          <span className={styles.detailId}>TKT-{ticket?.ticketno || "001"}</span>
-
-          <span className={`${styles.tag} ${styles[`priority_${ticket.priority}`]}`}>
-            {ticket.priority}
-          </span>
-
-          <span className={`${styles.tag} ${styles[`category_${ticket.category}`]}`}>
-            {ticket.category}
-          </span>
-        </div>
-
-        <div className={styles.detailTitle}>{ticket.title}</div>
-
-        <div className={styles.detailMeta}>
-          Created by <b>{users.find(u => u._id === ticket.raisedby)?.name || "Unknown"}</b>
-          • {new Date(ticket.raisedon).toLocaleString("en-IN")}
-        </div>
-
-        <div className={styles.detailDescriptionBox}>
-          {ticket.details}
-        </div>
-
-        {/* ATTACHMENTS */}
-        <div className={styles.attachmentTitle}>Attachments</div>
-        <div className={styles.attachmentBox}>
-          {ticket.attachments?.length > 0 ? (
-            ticket.attachments.map((f, i) => (
-              <div key={i} className={styles.attachmentItem}>
-                📎 {f}
+          <div className={styles.detailGridDark}>
+            <div className={styles.detailMainCard}>
+              <div className={styles.detailBadgeRow}>
+                <span className={styles.catBadge}>{activeTicket.category}</span>
+                <span className={styles.prioBadge}>{activeTicket.priority} Priority</span>
+                <span className={styles.statBadge}>{activeTicket.status}</span>
               </div>
-            ))
-          ) : (
-            <div className={styles.noAttachment}>No attachments</div>
-          )}
-        </div>
 
-      </div>
+              <h1 className={styles.detailTitle}>{activeTicket.title}</h1>
+              <p className={styles.detailDesc}>{activeTicket.details}</p>
 
-      {/* DISCUSSION THREAD */}
-      <div className={styles.detailCard}>
+              <div className={styles.commentsBlock}>
+                <h3>Discussion &amp; Audit Notes ({activeTicket.comments?.length || 0})</h3>
 
-        <div className={styles.discussionTitle}>Discussion Thread</div>
-
-        {ticket.comments?.map((c, i) => {
-          return (
-            <div key={i} className={styles.commentRow}>
-              <div className={styles.commentAvatar}>👤</div>
-              
-              <div>
-                <div className={styles.commentMeta}>
-                  <b>{c?.by || "User"}</b> • {new Date(c?.date).toLocaleString("en-IN")}
+                <div className={styles.commentsStream}>
+                  {!activeTicket.comments?.length ? (
+                    <p className={styles.emptyCommentMsg}>
+                      No comments yet. Reply below to update status and notify requester.
+                    </p>
+                  ) : (
+                    activeTicket.comments.map((c, idx) => (
+                      <div key={idx} className={styles.commentBubble}>
+                        <div className={styles.commentMeta}>
+                          <strong>{c.by || "Staff"}</strong>
+                          <span>{formatDateTimeShort(c.date)}</span>
+                        </div>
+                        <p>{c.text}</p>
+                      </div>
+                    ))
+                  )}
                 </div>
 
-                <div className={styles.commentBubble}>{c.text?c.text:comments1}</div>
+                <form className={styles.commentForm} onSubmit={handleSendComment}>
+                  <input
+                    type="text"
+                    placeholder="Add response note or resolution steps..."
+                    value={commentText}
+                    onChange={(e) => setCommentText(e.target.value)}
+                  />
+                  <button type="submit" disabled={sendingComment || !commentText.trim()}>
+                    <Send size={15} /> {sendingComment ? "Sending..." : "Post Reply"}
+                  </button>
+                </form>
               </div>
             </div>
-          );
-        })}
 
-        {/* COMMENT INPUT */}
-        <div className={styles.commentInputRow}>
-          <div className={styles.commentAvatarLarge}>👤</div>
-          <input className={styles.commentInput} placeholder="Add a comment..." value={comment} onChange={(e)=>{setComment(e.target.value)}}/>
-          <button className={styles.commentSend} onClick={sendMessage}>Send</button>
-        </div>
-      </div>
-
-    </div>
-
-    {/* RIGHT SIDE SECTION */}
-    <div className={styles.detailRight}>
-
-      {/* STATUS BOX */}
-      <div className={styles.sideCard}>
-        <div className={styles.sideTitle}>Status</div>
-
-        <div className={styles.statusList}>
-          <div className={`${styles.statusOption} ${activestatus === "Open" ? styles.activeStatus : styles.openStatus}`} onClick={()=>{handlestatus("Open")}}>
-            Open
-          </div>
-          <div className={`${styles.statusOption} ${activestatus === "In Progress" ? styles.activeStatus : styles.progressStatus}`} onClick={()=>{handlestatus("In Progress")}}>
-            In Progress
-          </div>
-          <div className={`${styles.statusOption} ${activestatus === "Resolved & Closed" ? styles.activeStatus : styles.resolvedStatus}`} onClick={()=>{handlestatus("Resolved & Closed")}}>
-            Resolved
-          </div>
-        </div>
-      </div>
-
-      {/* ASSIGNMENT BOX */}
-      <div className={styles.sideCard}>
-        <div className={styles.sideTitle}>Assignment <Pencil size={16} onClick={() => setAssignPopup(true)}/></div>
-
-        <div className={styles.sideSubtitle}>Assigned To</div>
-        <div className={styles.sideValue}>
-          {users.find(u => u._id === ticket.assignedto)?.name || "Not Assigned"}
-        </div>
-
-        <div className={styles.sideSubtitle}>Role</div>
-        <div className={styles.sideValue}>
-           {
-    (() => {
-      const usr = users.find(u => u._id === ticket.assignedto);
-      if (!usr) return "Not Assigned";
-      const roleId = usr.roleid;
-      if (!roleId) return "No Role Assigned";
-      const roleObj = roles.find(r => r._id === roleId);
-      return roleObj?.rolename || "Unknown Role";
-    })()
-  }
-        </div>
-      </div>
-
-      {/* DETAILS BOX */}
-      <div className={styles.sideCard}>
-        <div className={styles.sideTitle}>Details</div>
-
-        <div className={styles.sideSubtitle}>Category</div>
-        <div className={styles.sideValue}>{ticket.category}</div>
-
-        <div className={styles.sideSubtitle}>Priority</div>
-        <div className={styles.sideValue}>{ticket.priority}</div>
-
-        <div className={styles.sideSubtitle}>Created</div>
-        <div className={styles.sideValue}>
-          {new Date(ticket.raisedon).toLocaleString("en-IN")}
-        </div>
-
-        <div className={styles.sideSubtitle}>Last Updated</div>
-        <div className={styles.sideValue}>
-          {new Date(ticket.updatedAt).toLocaleString("en-IN")}
-        </div>
-
-      </div>
-
-    </div>
-
-  </div>
+            <div className={styles.detailSideCard}>
+              <h3>Ticket Metadata</h3>
+              <div className={styles.metaField}>
+                <span>Raised By</span>
+                <strong>{raiser?.name || "Employee"}</strong>
+              </div>
+              <div className={styles.metaField}>
+                <span>Assigned Handler</span>
+                <strong>{assignee?.name || "Unassigned"}</strong>
+              </div>
+              <div className={styles.metaField}>
+                <span>Category</span>
+                <strong>{activeTicket.category}</strong>
+              </div>
+              <div className={styles.metaField}>
+                <span>Priority</span>
+                <strong>{activeTicket.priority}</strong>
+              </div>
+              <div className={styles.metaField}>
+                <span>Created On</span>
+                <strong>{formatDateTimeShort(activeTicket.raisedon || activeTicket.createdAt)}</strong>
+              </div>
+              <div className={styles.metaField}>
+                <span>Last Updated</span>
+                <strong>{formatDateTimeShort(activeTicket.updatedon || activeTicket.updatedAt)}</strong>
+              </div>
             </div>
-)}
-
-
-    {assignPopup && (
-  <div className={styles.popupOverlay}>
-    <div className={styles.popupBox}>
-      
-      <div className={styles.popupHeader}>
-        <h3>Assign Ticket</h3>
-        <button className={styles.closeBtn} onClick={() => setAssignPopup(false)}>✕</button>
-      </div>
-
-      {/* Employee Dropdown */}
-      <select 
-        className={styles.assignSelect}
-        value={selectedEmployee}
-        onChange={(e) => setSelectedEmployee(e.target.value)}
-      >
-        <option value="">Select Employee</option>
-        {users.map((u) => (
-          <option key={u._id} value={u._id}>{u.name}</option>
-        ))}
-      </select>
-
-      {/* Buttons */}
-      <div className={styles.popupActions}>
-        <button 
-          className={styles.saveAssignBtn}
-          onClick={async () => {
-            try {
-              const response = await axios.post(
-                `${API_URL}admin/assign`,
-                { id: ticket._id, assignedto: selectedEmployee },
-                { withCredentials: true }
-              );
-              console.log(response)
-              toast.success("User Assigned Successfully");
-setAssignPopup(false);
-window.location.reload();
-
-            } catch (error) {
-              toast.error("Error assigning user");
-            }
-          }}
-        >
-          Assign
-        </button>
-
-        <button 
-          className={styles.cancelAssignBtn}
-          onClick={() => setAssignPopup(false)}
-        >
-          Cancel
-        </button>
-      </div>
-
-    </div>
-  </div>
-)}
-
-{createTicketOpen && (
-  <div className={styles.overlay}>
-      <div className={styles.modal}>
-
-        {/* HEADER */}
-        <div className={styles.header}>
-          <div>
-            <h3>Create New Ticket</h3>
-            <p>Submit a support request</p>
           </div>
-          <button className={styles.closeBtn} onClick={()=>{setCreateTicketOpen(false)}}>✕</button>
         </div>
 
-        {/* TITLE */}
-        <label className={styles.label}>Ticket Title *</label>
-        <input
-          className={styles.input}
-          placeholder="Brief description of your issue"
-          value={form.title}
-          onChange={(e) => setForm({ ...form, title: e.target.value })}
-        />
-
-        {/* CATEGORY */}
-        <label className={styles.label}>Category *</label>
-<div className={styles.optionRow}>
-  {[
-    { name: "Access", color: "#7C3AED" },
-    { name: "Payroll", color: "#10B981" },
-    { name: "Hardware", color: "#F97316" },
-    { name: "Software", color: "#3B82F6" },
-    { name: "Bug", color: "#EF4444" },
-  ].map((c) => (
-    <button
-      key={c.name}
-      className={`${styles.optionBtn} ${
-        form.category === c.name ? styles.active : ""
-      }`}
-      onClick={() => setForm({ ...form, category: c.name })}
-    >
-      <span
-        className={styles.dot}
-        style={{ backgroundColor: c.color }}
-      />
-      {c.name}
-    </button>
-  ))}
-</div>
-
-
-        {/* PRIORITY */}
-        <label className={styles.label}>Priority *</label>
-        <div className={styles.optionRow}>
-          {["Low", "Medium", "High"].map((p) => (
-            <button
-              key={p}
-              className={`${styles.optionBtn} ${
-                form.priority === p ? styles.active : ""
-              }`}
-              onClick={() => setForm({ ...form, priority: p })}
-            >
-              {p}
-            </button>
-          ))}
-        </div>
-
-        {/* DESCRIPTION */}
-        <label className={styles.label}>Description *</label>
-        <textarea
-          className={styles.textarea}
-          placeholder="Please provide detailed information about your issue..."
-          value={form.description}
-          onChange={(e) =>
-            setForm({ ...form, description: e.target.value })
-          }
-        />
-
-        {/* ACTIONS */}
-        <div className={styles.actions}>
-          <button
-            className={styles.primaryBtn}
-            onClick={handleCreate}
-            disabled={loading}
+        {/* ASSIGN MODAL */}
+        {assignPopup && (
+          <div
+            className={styles.popupOverlay}
+            onClick={() => !assigning && setAssignPopup(false)}
           >
-            {loading ? "Creating..." : "Create Ticket"}
-          </button>
-          <button className={styles.cancelBtn} onClick={()=>setCreateTicketOpen(false)}>
-            Cancel
-          </button>
+            <div className={styles.popupBoxDark} onClick={(e) => e.stopPropagation()}>
+              <div className={styles.popupHeader}>
+                <h3>Assign Ticket</h3>
+                <button
+                  type="button"
+                  className={styles.closeBtnDark}
+                  onClick={() => !assigning && setAssignPopup(false)}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <select
+                className={styles.assignSelectDark}
+                value={selectedEmployee}
+                onChange={(e) => setSelectedEmployee(e.target.value)}
+              >
+                <option value="">Select Employee</option>
+                {users.map((u) => (
+                  <option key={u._id} value={u._id}>
+                    {u.name} ({u.role || u?.designation?.name || "Member"})
+                  </option>
+                ))}
+              </select>
+
+              <div className={styles.popupActions}>
+                <button
+                  type="button"
+                  className={styles.cancelAssignBtnDark}
+                  onClick={() => setAssignPopup(false)}
+                  disabled={assigning}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className={styles.saveAssignBtn}
+                  onClick={handleAssignUser}
+                  disabled={assigning}
+                >
+                  {assigning ? "Assigning..." : "Assign"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.wholepage}>
+      <div className={styles.pageInner}>
+        <div className={styles.topBar}>
+          <div className={styles.topBarLeft}>
+            <h1>Support &amp; Helpdesk Tickets</h1>
+            <p>Monitor SLA compliance, triage urgent blockers, and assign responders</p>
+          </div>
+
+          <div className={styles.topBarRight}>
+            <div className={styles.viewTabs}>
+              <button
+                type="button"
+                className={activeTab === "dashboard" ? styles.activeTabBtn : ""}
+                onClick={() => setActiveTab("dashboard")}
+              >
+                Overview
+              </button>
+              <button
+                type="button"
+                className={activeTab === "allticket" ? styles.activeTabBtn : ""}
+                onClick={() => setActiveTab("allticket")}
+              >
+                All Tickets ({tickets.length})
+              </button>
+            </div>
+            <button
+              type="button"
+              className={styles.syncBtn}
+              onClick={refresh}
+              disabled={isRefreshing}
+            >
+              <RefreshCw size={15} className={isRefreshing ? styles.spin : ""} />
+            </button>
+            <button
+              type="button"
+              className={styles.createTicketBtn}
+              onClick={() => setCreateTicketOpen(true)}
+            >
+              <Plus size={16} /> New Ticket
+            </button>
+          </div>
         </div>
 
+        {isLoading ? (
+          <div className={styles.skeletonStack}>
+            <KpiRowSkeleton count={4} />
+            <TableSkeleton rows={6} cols={6} />
+          </div>
+        ) : (
+          <>
+            <div className={styles.kpiGridDark}>
+              <div className={styles.kpiCardDark}>
+                <div className={styles.kpiRowTop}>
+                  <span>Open &amp; Unresolved</span>
+                  <TicketIcon size={18} color="#818cf8" />
+                </div>
+                <h2>{stats.open + stats.inProgress}</h2>
+                <small>{stats.open} Open · {stats.inProgress} In Progress</small>
+              </div>
+
+              <div className={styles.kpiCardDark}>
+                <div className={styles.kpiRowTop}>
+                  <span>Urgent / High Priority</span>
+                  <Clock size={18} color="#f87171" />
+                </div>
+                <h2>{stats.urgent}</h2>
+                <small>Active priority escalations</small>
+              </div>
+
+              <div className={styles.kpiCardDark}>
+                <div className={styles.kpiRowTop}>
+                  <span>Resolved &amp; Closed</span>
+                  <CheckCircle2 size={18} color="#34d399" />
+                </div>
+                <h2>{stats.resolved}</h2>
+                <small>Completed support queue</small>
+              </div>
+
+              <div className={styles.kpiCardDark}>
+                <div className={styles.kpiRowTop}>
+                  <span>
+                    Avg. Resolution Time{" "}
+                    <InfoTooltip text="Mean turnaround between ticket creation and resolution" />
+                  </span>
+                  <Clock size={18} color="#38bdf8" />
+                </div>
+                <h2>{avgResolution}</h2>
+                <small>Computed across resolved queue</small>
+              </div>
+            </div>
+
+            {activeTab === "dashboard" ? (
+              <div className={styles.overviewGridDark}>
+                <div className={styles.panelDark}>
+                  <h3>Tickets by Category</h3>
+                  {!categoryCounts.length ? (
+                    <p className={styles.emptyDarkMsg}>No ticket categories recorded yet.</p>
+                  ) : (
+                    <div className={styles.catBars}>
+                      {categoryCounts.map(([cat, count]) => {
+                        const pct = Math.round(
+                          (count / Math.max(tickets.length, 1)) * 100
+                        );
+                        return (
+                          <div key={cat} className={styles.catBarRow}>
+                            <div className={styles.catLabel}>
+                              <span>{cat}</span>
+                              <strong>
+                                {count} ({pct}%)
+                              </strong>
+                            </div>
+                            <div className={styles.catTrack}>
+                              <div
+                                className={styles.catFill}
+                                style={{
+                                  width: `${pct}%`,
+                                  background: CATEGORY_COLORS[cat] || "#6D78FF",
+                                }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className={styles.panelDark}>
+                  <div className={styles.panelHeadBetween}>
+                    <h3>Latest Active Queue</h3>
+                    <button
+                      type="button"
+                      className={styles.linkBtnDark}
+                      onClick={() => setActiveTab("allticket")}
+                    >
+                      View All Tickets →
+                    </button>
+                  </div>
+                  <div className={styles.recentQueueList}>
+                    {tickets.slice(0, 6).map((t) => {
+                      const sla = getSlaMeta(t);
+                      return (
+                        <div
+                          key={t._id}
+                          className={styles.queueItem}
+                          onClick={() => setSelectedTicketId(t._id)}
+                        >
+                          <div>
+                            <h4>{t.title}</h4>
+                            <span>
+                              {t.category} · {t.priority} · {t.status}
+                            </span>
+                          </div>
+                          <span
+                            className={
+                              sla.dueHours <= 0 && t.status !== "Resolved & Closed"
+                                ? styles.breachedPill
+                                : styles.slaPill
+                            }
+                          >
+                            {sla.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className={styles.panelDark}>
+                <div className={styles.toolbarDark}>
+                  <div className={styles.searchBoxDark}>
+                    <Search size={17} />
+                    <input
+                      type="text"
+                      placeholder="Search ticket title, requester, assignee, status..."
+                      value={search}
+                      onChange={(e) => {
+                        setSearch(e.target.value);
+                        setCurrentPage(1);
+                      }}
+                    />
+                  </div>
+
+                  <div className={styles.filterRowDark}>
+                    <select
+                      value={filterCategory}
+                      onChange={(e) => {
+                        setFilterCategory(e.target.value);
+                        setCurrentPage(1);
+                      }}
+                    >
+                      <option value="">All Categories</option>
+                      {["Access", "Payroll", "Hardware", "Software", "Bug", "IT", "HR"].map(
+                        (c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        )
+                      )}
+                    </select>
+
+                    <select
+                      value={filterStatus}
+                      onChange={(e) => {
+                        setFilterStatus(e.target.value);
+                        setCurrentPage(1);
+                      }}
+                    >
+                      <option value="">All Statuses</option>
+                      <option value="Open">Open</option>
+                      <option value="In Progress">In Progress</option>
+                      <option value="Resolved & Closed">Resolved &amp; Closed</option>
+                    </select>
+                  </div>
+                </div>
+
+                {!filteredTickets.length ? (
+                  <p className={styles.emptyDarkMsg}>No tickets match your search filters.</p>
+                ) : (
+                  <>
+                    <div className={styles.desktopTableWrap}>
+                      <table className={styles.tableDark}>
+                        <thead>
+                          <tr>
+                            <th>Ticket</th>
+                            <th>Raised By</th>
+                            <th>Assigned To</th>
+                            <th>Category</th>
+                            <th>Priority</th>
+                            <th>SLA</th>
+                            <th>Status</th>
+                            <th>Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {currentTickets.map((t) => {
+                            const raiser = users.find(
+                              (u) => String(u._id) === String(t.raisedby)
+                            );
+                            const assignee = users.find(
+                              (u) => String(u._id) === String(t.assignedto)
+                            );
+                            const sla = getSlaMeta(t);
+
+                            return (
+                              <tr
+                                key={t._id}
+                                onClick={() => setSelectedTicketId(t._id)}
+                                style={{ cursor: "pointer" }}
+                              >
+                                <td className={styles.titleCell}>{t.title}</td>
+                                <td>
+                                  <div className={styles.userMini}>
+                                    <span className={styles.miniAvatar}>
+                                      {getInitials(raiser?.name || "U")}
+                                    </span>
+                                    {raiser?.name || "Employee"}
+                                  </div>
+                                </td>
+                                <td>{assignee?.name || "Unassigned"}</td>
+                                <td>{t.category}</td>
+                                <td>
+                                  <span
+                                    className={`${styles.priorityPill} ${
+                                      styles[t.priority?.toLowerCase()] || ""
+                                    }`}
+                                  >
+                                    {t.priority}
+                                  </span>
+                                </td>
+                                <td>
+                                  <span
+                                    className={
+                                      sla.dueHours <= 0 &&
+                                      t.status !== "Resolved & Closed"
+                                        ? styles.breachedPill
+                                        : styles.slaPill
+                                    }
+                                  >
+                                    {sla.label}
+                                  </span>
+                                </td>
+                                <td>
+                                  <span className={styles.statusChipDark}>
+                                    {t.status}
+                                  </span>
+                                </td>
+                                <td>
+                                  <button
+                                    type="button"
+                                    className={styles.openBtnDark}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSelectedTicketId(t._id);
+                                    }}
+                                  >
+                                    <Pencil size={13} /> Inspect
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className={styles.mobileTicketList}>
+                      {currentTickets.map((t) => {
+                        const sla = getSlaMeta(t);
+                        return (
+                          <div
+                            key={t._id}
+                            className={styles.mobileTicketCard}
+                            onClick={() => setSelectedTicketId(t._id)}
+                          >
+                            <div className={styles.mobileTop}>
+                              <h4>{t.title}</h4>
+                              <span className={styles.statusChipDark}>{t.status}</span>
+                            </div>
+                            <p className={styles.mobileMeta}>
+                              {t.category} · {t.priority} · {sla.label}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {totalPages > 1 && (
+                      <div className={styles.paginationDark}>
+                        <span>
+                          Page {safePage} of {totalPages}
+                        </span>
+                        <div className={styles.pageBtns}>
+                          <button
+                            type="button"
+                            disabled={safePage === 1}
+                            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                          >
+                            Prev
+                          </button>
+                          <button
+                            type="button"
+                            disabled={safePage === totalPages}
+                            onClick={() =>
+                              setCurrentPage((p) => Math.min(totalPages, p + 1))
+                            }
+                          >
+                            Next
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </>
+        )}
       </div>
+
+      {/* CREATE TICKET MODAL */}
+      {createTicketOpen && (
+        <div
+          className={styles.popupOverlay}
+          onClick={() => !creating && setCreateTicketOpen(false)}
+        >
+          <form
+            className={styles.popupBoxDark}
+            style={{ width: "min(520px, 94vw)" }}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleCreate}
+          >
+            <div className={styles.popupHeader}>
+              <h3>Create Support Ticket</h3>
+              <button
+                type="button"
+                className={styles.closeBtnDark}
+                onClick={() => !creating && setCreateTicketOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className={styles.fieldDark}>
+              <label>Title *</label>
+              <input
+                type="text"
+                placeholder="Brief ticket title"
+                value={form.title}
+                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                required
+              />
+            </div>
+
+            <div className={styles.twoColDark}>
+              <div className={styles.fieldDark}>
+                <label>Category *</label>
+                <select
+                  value={form.category}
+                  onChange={(e) => setForm({ ...form, category: e.target.value })}
+                >
+                  <option value="Software">Software</option>
+                  <option value="Hardware">Hardware</option>
+                  <option value="Access">Access</option>
+                  <option value="Payroll">Payroll</option>
+                  <option value="Bug">Bug</option>
+                </select>
+              </div>
+
+              <div className={styles.fieldDark}>
+                <label>Priority *</label>
+                <select
+                  value={form.priority}
+                  onChange={(e) => setForm({ ...form, priority: e.target.value })}
+                >
+                  <option value="Low">Low</option>
+                  <option value="Medium">Medium</option>
+                  <option value="High">High</option>
+                  <option value="Urgent">Urgent</option>
+                </select>
+              </div>
+            </div>
+
+            <div className={styles.fieldDark}>
+              <label>Description *</label>
+              <textarea
+                rows={4}
+                placeholder="Describe issue context and urgency..."
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                required
+              />
+            </div>
+
+            <div className={styles.popupActions}>
+              <button
+                type="button"
+                className={styles.cancelAssignBtnDark}
+                onClick={() => setCreateTicketOpen(false)}
+                disabled={creating}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={styles.saveAssignBtn}
+                disabled={creating}
+              >
+                {creating ? "Submitting..." : "Create Ticket"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
-)}
-
-
-    </>
   );
 };
 

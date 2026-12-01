@@ -1,1120 +1,1098 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import styles from "../CSS/ProjectDetailspage.module.css"
-import { toast } from "react-toastify";
-import axios from "axios";
-import { useNavigate, useParams } from "react-router";
-import { CircleAlert, CircleCheck, Clock, File, FileSpreadsheet, FileText, ImageIcon, X } from 'lucide-react';
-import { Doughnut } from "react-chartjs-2";
+import React, { useEffect, useMemo, useState } from "react";
+import styles from "../CSS/ProjectDetailspage.module.css";
+import { useNavigate, useParams } from "react-router-dom";
 import {
-  Chart as ChartJS,
-  ArcElement,
-  Tooltip,
-  Legend
-} from "chart.js";
+  ArrowLeft,
+  CircleAlert,
+  CircleCheck,
+  Clock,
+  File,
+  FileSpreadsheet,
+  FileText,
+  ImageIcon,
+  Plus,
+  ShieldAlert,
+  CheckCircle2,
+  X,
+} from "lucide-react";
+import { Doughnut } from "react-chartjs-2";
+import { Chart as ChartJS, ArcElement, Tooltip, Legend } from "chart.js";
 import Createtaskmodal from "./Createtaskmodal";
-import useWindowWidth from "./usewindowwidth";
-import { API_URL } from "../../config";
-// import Createtask from "./CreateTask";
+import { useAdminData, useAdminResources } from "../context/AdminDataContext";
+import {
+  apiClient,
+  buildFileUrl,
+  extractResponsePayload,
+  formatDateShort,
+  formatDateTimeShort,
+  getInitials,
+  notifyError,
+  notifySuccess,
+} from "../utils/apiClient";
+import { DetailPageSkeleton } from "./AdminSkeleton";
 
 ChartJS.register(ArcElement, Tooltip, Legend);
 
-function TaskStatusDonut({
-  completed,
-  inProgress,
-  todo
-}) {
+function TaskStatusDonut({ completed, inProgress, todo }) {
+  const hasData = completed + inProgress + todo > 0;
   const data = {
-    labels: ["Completed", "In Progress", "To Do"],
+    labels: ["Completed", "In Progress", "To Do / Pending"],
     datasets: [
       {
-        data: [completed, inProgress, todo],
-        backgroundColor: ["#10B981", "#6D5BD0", "#CBD5E1"],
+        data: hasData ? [completed, inProgress, todo] : [1],
+        backgroundColor: hasData ? ["#10B981", "#6D5BD0", "#475569"] : ["rgba(255,255,255,0.08)"],
         borderWidth: 0,
-        cutout: "70%"   // 👈 donut thickness (image jaisa)
-      }
-    ]
-  };
-
-  const options = {
-    responsive: true,
-    maintainAspectRatio: false,
-    plugins: {
-      legend: {
-        display: false
+        cutout: "72%",
       },
-      tooltip: {
-        enabled: true
-      }
-    }
+    ],
   };
 
   return (
-    <div style={{ width: 220, height: 220 }}>
-      <Doughnut data={data} options={options} />
+    <div style={{ width: 200, height: 200 }}>
+      <Doughnut
+        data={data}
+        options={{
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false }, tooltip: { enabled: hasData } },
+        }}
+      />
     </div>
   );
 }
 
-export default function ProjectWorkspace() {
-    const {id} = useParams()
-      const[user,setUser] = useState("")
-      const[alluser,setalluser]=useState([])
-      const[tasks,setTasks]=useState([])
-       const[project,setProject]=useState("")
-       const [pageLoading, setPageLoading] = useState(true);
-    const[tabs,setTabs]=useState("overview")
-    const [filter, setFilter] = useState("All");
-    const[files,setFiles]=useState([])
-    const[projects,setProjects]=useState([])
-    const[modal,setModal]=useState(false)
-    const[showModal,setShowModal]=useState(false)
-     const [managerId, setManagerId] = useState("");
+const ROLE_OPTIONS = [
+  "Frontend Developer",
+  "Backend Developer",
+  "Full Stack Developer",
+  "UI/UX Designer",
+  "QA Tester",
+  "DevOps",
+  "Product Manager",
+];
 
+export default function ProjectWorkspace() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+
+  const [tabs, setTabs] = useState("overview");
+  const [taskFilter, setTaskFilter] = useState("All");
+  const [modal, setModal] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [showIssueModal, setShowIssueModal] = useState(false);
+  const [selectedRisk, setSelectedRisk] = useState(null);
+
+  const [fetchedProject, setFetchedProject] = useState(null);
+  const [singleLoading, setSingleLoading] = useState(false);
+
+  // Edit project fields
+  const [projectName, setProjectName] = useState("");
+  const [managerId, setManagerId] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [description, setDescription] = useState("");
   const [selectedMember, setSelectedMember] = useState("");
   const [selectedRole, setSelectedRole] = useState("");
-  const [team, setTeam] = useState([]); 
-  const navigate = useNavigate()
-   const roleSelectRef = useRef(null);
-   const [showIssueModal, setShowIssueModal] = useState(false);
- const [projectName, setProjectName] = useState("");
-const [issueTitle, setIssueTitle] = useState("");
-const [issueDescription, setIssueDescription] = useState("");
-const [issueCategory, setIssueCategory] = useState("");
-const [issueSeverity, setIssueSeverity] = useState("");
-const [showIssueDetail, setShowIssueDetail] = useState(false);
-const [selectedRisk, setSelectedRisk] = useState(null);
- const [loadingUsers, setLoadingUsers] = useState(false);
+  const [memberSearch, setMemberSearch] = useState("");
+  const [team, setTeam] = useState([]);
+  const [savingProject, setSavingProject] = useState(false);
 
-  const filteredTasks =
-    filter === "All"
-      ? tasks
-      : tasks.filter(t => t.status === filter);
+  // Issue fields
+  const [issueTitle, setIssueTitle] = useState("");
+  const [issueDescription, setIssueDescription] = useState("");
+  const [issueCategory, setIssueCategory] = useState("Technical");
+  const [issueSeverity, setIssueSeverity] = useState("Medium");
+  const [savingIssue, setSavingIssue] = useState(false);
+  const [resolvingRiskId, setResolvingRiskId] = useState("");
 
-   
-   
-useEffect(() => {
-  if (
-    user &&
-    tasks.length >= 0 &&
-    project &&
-    alluser.length>=0
-  ) {
-    const timer = setTimeout(() => {
-      setPageLoading(false);
-    }, 600); 
+  const { upsertResourceItem } = useAdminData();
+  const { data, isLoading } = useAdminResources([
+    "projects",
+    "tasks",
+    "employees",
+  ]);
 
-    return () => clearTimeout(timer);
-  }
-}, [user, tasks, project,alluser]);
+  const projects = Array.isArray(data.projects) ? data.projects : [];
+  const allTasks = Array.isArray(data.tasks) ? data.tasks : [];
+  const allUsers = Array.isArray(data.employees) ? data.employees : [];
 
-//all get apis togetherfor smooth loading
-useEffect(() => {
-  let mounted = true;
-
-  const loadDashboard = async () => {
-    setPageLoading(true);
-    const startTime = Date.now();
-
-    try {
-      const [
-        userRes,
-        taskRes,
-        projectRes,
-        alluserRes,
-        projectsRes,
-      ] = await Promise.all([
-        axios.get(`${API_URL}admin/getuser`, { withCredentials: true }),
-        axios.get(`${API_URL}admin/getalltask`),
-        axios.get(`${API_URL}admin/getprojectdetails/${id}`),
-        axios.get(`${API_URL}admin/getalluser`),
-        axios.get(`${API_URL}admin/getallproject`),
-      ]);
-
-      if (!mounted) return;
-
-      setUser(userRes.data.message);
-      setTasks(taskRes.data.message);
-      setProject(projectRes.data.message);
-      setalluser(alluserRes.data.message)
-      setProjects(projectsRes.data.message)
-
-    } catch (err) {
-      toast.error("Failed to load dashboard");
-    } finally {
-      const elapsed = Date.now() - startTime;
-      const delay = Math.max(800 - elapsed, 0);
-
-      setTimeout(() => {
-        if (mounted) setPageLoading(false);
-      }, delay);
-    }
-  };
-
-  loadDashboard();
-
-  return () => {
-    mounted = false;
-  };
-}, []);
-
-const projectTasks = useMemo(() => {
-  return tasks.filter(t => String(t.projectId) === String(project?._id));
-}, [tasks, project?._id]);
-
-useEffect(() => {
-  if (!projectTasks.length) {
-    setFiles([]);
-    return;
-  }
-
-  const allFiles = projectTasks.flatMap(
-    t => t.dependencies?.files || []
+  const cachedProject = useMemo(
+    () => projects.find((p) => String(p._id) === String(id)) || null,
+    [projects, id]
   );
 
-  setFiles(allFiles);
-}, [projectTasks]);
+  const project = cachedProject || fetchedProject;
 
-const completedCount = useMemo(() =>
-  tasks.filter(
-    t => t.status === "Completed" && String(t.projectId) === String(project._id)
-  ).length
-, [tasks, project?._id]);
+  useEffect(() => {
+    if (cachedProject || !id) return;
+    let active = true;
+    setSingleLoading(true);
+    apiClient
+      .get(`admin/getprojectdetails/${id}`)
+      .then((res) => {
+        if (!active) return;
+        setFetchedProject(extractResponsePayload(res, "message"));
+      })
+      .catch((err) => {
+        if (active) notifyError(err, "Failed to load project workspace");
+      })
+      .finally(() => {
+        if (active) setSingleLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [cachedProject, id]);
 
-const inProgressCount = useMemo(() =>
-  tasks.filter(
-    t => t.status === "In Progress" && String(t.projectId) === String(project._id)
-  ).length
-, [tasks, project?._id]);
+  useEffect(() => {
+    if (!showEditModal || !project) return;
+    setProjectName(project.projectname || "");
+    setDescription(project.description || "");
+    setManagerId(project.manager || "");
+    setStartDate(
+      project.timeline?.startDate
+        ? new Date(project.timeline.startDate).toISOString().split("T")[0]
+        : ""
+    );
+    setEndDate(
+      project.timeline?.endDate
+        ? new Date(project.timeline.endDate).toISOString().split("T")[0]
+        : ""
+    );
+    setTeam(
+      (project.team?.assignedMembers || []).map((member) => ({
+        userId: member.userId || member._id,
+        role: member.role || "Developer",
+      }))
+    );
+  }, [showEditModal, project]);
 
-const todoCount = useMemo(() =>
-  tasks.filter(
-    t => t.status === "To Do" && String(t.projectId) === String(project._id)
-  ).length
-, [tasks, project?._id]);
-
-
-const hoursSpent = useMemo(() => {
-  if (!tasks?.length || !project?._id) return 0;
-
-  const projectTasks = tasks.filter(
-    t => String(t.projectId) === String(project._id)
+  const projectTasks = useMemo(
+    () => allTasks.filter((t) => String(t.projectId) === String(project?._id)),
+    [allTasks, project?._id]
   );
 
-  const completedTasks = projectTasks.filter(
-    t => t.status === "Completed" && t.completedAt && t.createdAt
+  const filteredTasks = useMemo(
+    () =>
+      taskFilter === "All"
+        ? projectTasks
+        : projectTasks.filter((t) => t.status === taskFilter),
+    [projectTasks, taskFilter]
   );
 
-  const totalMs = completedTasks.reduce((sum, task) => {
-    const start = new Date(task.createdAt).getTime();
-    const end = new Date(task.completedAt).getTime();
-    return sum + Math.max(end - start, 0);
-  }, 0);
-
-  // ms → hours (rounded)
-  return Math.round(totalMs / (1000 * 60 * 60));
-}, [tasks, project._id]);
-
-const isToday = (date) => {
-  const d = new Date(date);
-  const today = new Date();
-
-  return (
-    d.getDate() === today.getDate() &&
-    d.getMonth() === today.getMonth() &&
-    d.getFullYear() === today.getFullYear()
+  const completedCount = useMemo(
+    () => projectTasks.filter((t) => t.status === "Completed").length,
+    [projectTasks]
   );
-};
+  const inProgressCount = useMemo(
+    () => projectTasks.filter((t) => t.status === "In Progress" || t.status === "In Review").length,
+    [projectTasks]
+  );
+  const todoCount = useMemo(
+    () =>
+      projectTasks.filter((t) => t.status === "To Do" || t.status === "Pending")
+        .length,
+    [projectTasks]
+  );
 
-const todayTasksCount = useMemo(() => {
-  if (!tasks?.length || !project?._id) return 0;
+  const progress = useMemo(() => {
+    if (!projectTasks.length) return Number(project?.progress?.percent || 0);
+    return Math.round((completedCount / projectTasks.length) * 100);
+  }, [projectTasks, completedCount, project?.progress?.percent]);
 
-  return tasks.filter(
-    t =>
-      String(t.projectId) === String(project._id) &&
-      t.createdAt &&
-      isToday(t.createdAt)
-  ).length;
-}, [tasks, project._id]);
+  const hoursSpent = useMemo(() => {
+    const totalMs = projectTasks.reduce((sum, task) => {
+      if (task.status === "Completed" && task.completedAt && task.createdAt) {
+        return sum + Math.max(new Date(task.completedAt) - new Date(task.createdAt), 0);
+      }
+      return sum;
+    }, 0);
+    return Math.round(totalMs / (1000 * 60 * 60));
+  }, [projectTasks]);
 
-const timeAgo = (date) => {
-  if (!date) return "";
+  const files = useMemo(() => {
+    const out = [];
+    projectTasks.forEach((t) => {
+      const uploader = allUsers.find((u) => String(u._id) === String(t.assignedto));
+      (t.dependencies?.files || []).forEach((f) => {
+        const rawUrl = typeof f === "string" ? f : f?.img || "";
+        if (!rawUrl) return;
+        const cleanName = decodeURIComponent(rawUrl.split("/").pop().split("?")[0] || "Attachment");
+        const ext = cleanName.split(".").pop().toLowerCase();
+        const kind =
+          ext === "pdf"
+            ? "pdf"
+            : ["xls", "xlsx", "csv"].includes(ext)
+            ? "excel"
+            : ["jpg", "jpeg", "png", "webp"].includes(ext)
+            ? "image"
+            : "file";
+        out.push({
+          url: buildFileUrl(rawUrl),
+          name: cleanName,
+          kind,
+          taskTitle: t.title,
+          uploaderName: uploader?.name || "Team Member",
+        });
+      });
+    });
+    return out;
+  }, [projectTasks, allUsers]);
 
-  const now = new Date();
-  const past = new Date(date);
-  const diffMs = now - past;
+  const projectManager = useMemo(
+    () => allUsers.find((u) => String(u._id) === String(project?.manager)) || null,
+    [allUsers, project?.manager]
+  );
 
-  const seconds = Math.floor(diffMs / 1000);
-  const minutes = Math.floor(seconds / 60);
-  const hours   = Math.floor(minutes / 60);
-  const days    = Math.floor(hours / 24);
+  const managers = useMemo(
+    () =>
+      allUsers.filter(
+        (u) =>
+          u?.designation?.name === "Manager" ||
+          u?.designation?.name === "Administrator"
+      ),
+    [allUsers]
+  );
 
-  if (seconds < 60) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  if (hours < 24) return `${hours}h ago`;
-  if (days === 1) return "Yesterday";
-  return `${days}d ago`;
-};
-
-// 
-const progress = useMemo(()=>{
-   const projecttask = tasks.filter(t => t?.projectId === project._id)
-                const completedtask = projecttask.filter(t => t.status === "Completed")
-            const progress =projecttask.length === 0? 0: Math.floor((completedtask.length / projecttask.length) * 100);
-            return progress;
-},[tasks,project._id])
-
-
-const getFileMeta = (url) => {
-  const name = decodeURIComponent(url.split("/").pop().split("?")[0]);
-  const ext = name.split(".").pop().toLowerCase();
-
-  let type = "file";
-  if (ext === "pdf") type = "pdf";
-  else if (["xls", "xlsx"].includes(ext)) type = "excel";
-  else if (["jpg", "jpeg", "png", "webp"].includes(ext)) type = "image";
-
-  return { name, ext, type };
-};
-
-const getFileIcon = (type) => {
-  switch (type) {
-    case "image":
-      return <ImageIcon size={30} />;
-    case "pdf":
-      return <FileText size={30} />;
-    case "excel":
-      return <FileSpreadsheet size={30} />;
-    default:
-      return <File size={30} />;
-  }
-};
-
- const addPair = () => {
+  const addPair = () => {
     if (!selectedMember || !selectedRole) return;
-    
-    if (team.some((t) => t.userId === selectedMember)) {
-      setSelectedMember("");
-      setSelectedRole("");
+    if (team.some((t) => String(t.userId) === String(selectedMember))) {
+      notifyError("Member already in team");
       return;
     }
-    setTeam((t) => [...t, { userId: selectedMember, role: selectedRole }]);
+    setTeam((prev) => [...prev, { userId: selectedMember, role: selectedRole }]);
     setSelectedMember("");
     setSelectedRole("");
   };
 
-  const removePair = (userId) => {
-    setTeam((t) => t.filter((x) => x.userId !== userId));
+  const removePair = (uid) => {
+    setTeam((prev) => prev.filter((t) => String(t.userId) !== String(uid)));
   };
 
- 
-  const pickEmployeeQuick = (userId) => {
-    if (team.some((t) => t.userId === userId)) return; 
-    setSelectedMember(userId);
-    setTimeout(() => {
-      if (roleSelectRef.current) roleSelectRef.current.focus();
-    }, 10);
-  };
-const roles = [
-    "Frontend Developer",
-    "Backend Developer",
-    "UI/UX Designer",
-    "QA Tester",
-    "DevOps",
-    "Product Manager",
-  ];
-  const onSkillClick = (skill) => {
-    if (!selectedMember) return;
-
-    const found = roles.find((r) =>
-      r.toLowerCase().includes(skill.toLowerCase())
-    );
-    setSelectedRole(found || skill);
-
-    setTimeout(addPair, 250);
-  };
-  const manager= alluser.filter(
-    (e) =>e._id === project?.manager
-  );
-  const managers= alluser.filter(
-    (e) =>e?.designation?.name === "Manager"
-  );
-
-  useEffect(() => {
-  if (!showModal || !project) return;
-
-  setProjectName(project.projectname || "");
-  setDescription(project.description || "");
-
-  setManagerId(project.manager || "");
-
-  setStartDate(
-    project.timeline?.startDate
-      ? new Date(project.timeline.startDate).toISOString().split("T")[0]
-      : ""
-  );
-
-  setEndDate(
-    project.timeline?.endDate
-      ? new Date(project.timeline.endDate).toISOString().split("T")[0]
-      : ""
-  );
-
-  setTeam(
-    (project.team?.assignedMembers || []).map((member) => ({
-      userId:
-        member.userId ||
-        member._id ||
-        member.employee ||
-        member.memberId,
-      role: member.role || "",
-    }))
-  );
-}, [showModal, project]);
-
-  const handleCreateProject = async () => {
-    
-    const payload = {
-  projectId: project._id,
-  projectname: projectName,
-  description,
-  startdate: startDate,
-  enddate: endDate,
-  manager: managerId,
-  team,
-};
-
+  const handleUpdateProject = async () => {
+    if (!projectName.trim() || !managerId || !startDate || !endDate || !description.trim()) {
+      notifyError("Fill all required project fields");
+      return;
+    }
+    if (team.length === 0) {
+      notifyError("Project must include at least one team member");
+      return;
+    }
     try {
-      setLoadingUsers(true)
-      console.log(payload)
-      const res = await axios.put(
-        `${API_URL}admin/updateproject`,
-        payload,
-        { withCredentials: true }
-      );
-      console.log("Created:", res.data.message);
-      toast.success("Project Edited Successfully")
-      navigate("/projects")
-      window.location.reload()
-
+      setSavingProject(true);
+      const res = await apiClient.put("admin/updateproject", {
+        projectId: project._id,
+        projectname: projectName.trim(),
+        description: description.trim(),
+        startdate: startDate,
+        enddate: endDate,
+        manager: managerId,
+        team,
+      });
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("projects", updated);
+        setFetchedProject(updated);
+      }
+      notifySuccess("Project updated successfully");
+      setShowEditModal(false);
     } catch (err) {
-      console.error("Create project failed", err);
-      toast.error("Create failed - check console");
-    }finally{
-      setLoadingUsers(false)
+      notifyError(err, "Failed to update project");
+    } finally {
+      setSavingProject(false);
     }
   };
 
-  const width = useWindowWidth()
+  const handleRaiseIssue = async (e) => {
+    e.preventDefault();
+    if (!issueTitle.trim() || !issueDescription.trim()) {
+      notifyError("Risk title and details are required");
+      return;
+    }
+    try {
+      setSavingIssue(true);
+      const res = await apiClient.post("admin/createissue", {
+        id: project._id,
+        title: issueTitle.trim(),
+        details: issueDescription.trim(),
+        category: issueCategory,
+        severity: issueSeverity,
+      });
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("projects", updated);
+        setFetchedProject(updated);
+      }
+      notifySuccess("Project risk raised");
+      setIssueTitle("");
+      setIssueDescription("");
+      setShowIssueModal(false);
+    } catch (err) {
+      notifyError(err, "Could not raise issue");
+    } finally {
+      setSavingIssue(false);
+    }
+  };
 
-  // helpers
-  
+  const handleResolveRisk = async (riskId, nextStatus = "Resolved") => {
+    try {
+      setResolvingRiskId(riskId);
+      const res = await apiClient.put("admin/resolveissue", {
+        projectId: project._id,
+        riskId,
+        status: nextStatus,
+      });
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("projects", updated);
+        setFetchedProject(updated);
+        if (selectedRisk && String(selectedRisk._id) === String(riskId)) {
+          const freshRisk = (updated.risks || []).find(
+            (r) => String(r._id) === String(riskId)
+          );
+          setSelectedRisk(freshRisk || null);
+        }
+      }
+      notifySuccess(`Risk marked as ${nextStatus}`);
+    } catch (err) {
+      notifyError(err, "Failed to update risk status");
+    } finally {
+      setResolvingRiskId("");
+    }
+  };
 
-  const isSelected = (userId) => team.some((t) => t.userId === userId);
-
-
-
-
-
-
-
-
-const PageLoader = () => {
-  return (
-    <div className={styles.pageLoader}>
-      <div className={styles.loaderCard}>
-        <div className={styles.spinner}></div>
-        <p>Loading your workspace…</p>
+  if ((isLoading || singleLoading) && !project) {
+    return (
+      <div className={styles.page}>
+        <div className={styles.container}>
+          <DetailPageSkeleton />
+        </div>
       </div>
-    </div>
-  );
-};
+    );
+  }
 
-if (pageLoading) {
-  return <PageLoader />;
-}
+  if (!project) {
+    return (
+      <div className={styles.page}>
+        <div className={styles.container}>
+          <div className={styles.emptyCard}>
+            <h2>Project Not Found</h2>
+            <p>This project may have been removed or the link is invalid.</p>
+            <button
+              type="button"
+              className={styles.addTaskBtn}
+              onClick={() => navigate("/projects")}
+            >
+              Back to Projects
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const risks = Array.isArray(project.risks) ? project.risks : [];
+  const openRisks = risks.filter((r) => r.status !== "Resolved").length;
 
   return (
-    <div className={styles.projectPage}>
+    <div className={styles.page}>
+      <div className={styles.container}>
+        <button
+          type="button"
+          className={styles.backBtn}
+          onClick={() => navigate("/projects")}
+        >
+          <ArrowLeft size={16} /> Back to Projects
+        </button>
 
-      {/* Breadcrumb */}
-      <div className={styles.breadcrumb}>
-        My Tasks › Project › {project?.projectname}
-      </div>
-
-      {/* Header */}
-      <div className={styles.headerSection}>
-        <div className={styles.headerLeft}>
-          <h1>{project?.projectname}</h1>
-          <p className={styles.description}>
-            {project?.description}
-          </p>
-
-          <div className={styles.metaRow}>
-            <span className={styles.statusBadge}>On Track</span>
-            <span className={styles.dueDate}>• Due {new Date(project?.timeline?.endDate).toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-              year: "numeric"
-            })}</span>
-
+        {/* Project Header */}
+        <div className={styles.header}>
+          <div className={styles.headerLeft}>
+            <h1>{project.projectname}</h1>
+            <p>{project.description}</p>
+            <div className={styles.meta}>
+              <span>Manager: {projectManager?.name || "Unassigned"}</span>
+              <span>
+                Timeline: {formatDateShort(project?.timeline?.startDate)} →{" "}
+                {formatDateShort(project?.timeline?.endDate)}
+              </span>
+              <span>Team: {project?.team?.assignedMembers?.length || 0} members</span>
+            </div>
             <div className={styles.avatars}>
-              {(() => {
-                const projectUsers = alluser.filter(u =>
-                  u?.Projects?.includes(project._id)
-                );
-
-                const visibleUsers = projectUsers.slice(0, 4);
-                const remainingCount = projectUsers.length - visibleUsers.length;
-
-                return (
-                  <>
-                    {visibleUsers.map((u) => (
-                      <div key={u._id} className={styles.avatar}>
-                        {u.profilepicture ? (
-                          <img
-                            src={u.profilepicture}
-                            alt={u.name}
-                          />
-                        ) : (
-                          <span>
-                            {u.name
-                              ?.split(" ")
-                              .map(n => n[0])
-                              .join("")
-                              .toUpperCase()}
-                          </span>
-                        )}
-                      </div>
-                    ))}
-
-                    {remainingCount > 0 && (
-                      <div className={`${styles.avatar} ${styles.more}`}>
-                        +{remainingCount}
-                      </div>
-                    )}
-                  </>
-                );
-              })()}
-            </div>
-          </div>
-        </div>
-
-        <div className={styles.headerRight}>
-          {/* <button className={styles.moreBtn}>•••</button> */}
-          <div className={styles.buttons}>
-          <button className={styles.addTaskBtn} onClick={()=>{setModal(true)}}>+ Add Task</button>
-          <button className={styles.addTaskBtn} onClick={()=>{setShowModal(true)}}>+ Edit Project</button></div>
-          
-          <div className={styles.progressInfo}>
-            <span className={styles.progressLabel}>Progress</span>
-            <span className={styles.progressValue}>{progress}%</span>
-          </div>
-          <div className={styles.progressBar}>
-            <div className={styles.progressFill} style={{width:`${progress}%`}}></div>
-          </div>
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className={styles.tabs}>
-        <button className={tabs==="overview" ? styles.activeTab : styles.tab} onClick={()=>{setTabs("overview")}}>
-          Overview
-        </button>
-        <button className={tabs==="tasks" ? styles.activeTab : styles.tab} onClick={()=>{setTabs("tasks")}}>
-          Tasks
-        </button>
-        <button className={tabs==="files" ? styles.activeTab : styles.tab} onClick={()=>{setTabs("files")}}>
-          Files
-        </button>
-        <button className={tabs==="milestone" ? styles.activeTab : styles.tab} onClick={()=>{setTabs("milestone")}}>
-          Milestones
-        </button>
-      </div>
-
-      {/* Stats */}
-      {tabs === "overview" ? (
-        <>
-          <div className={styles.statsGrid}>
-            <div className={styles.statCard}>
-              <div className={styles.statIcon}>
-                <CircleCheck size={24} color="#6366f1"/>
-              </div>
-              <h2>{(()=>{
-                const projecttask = tasks.filter(t => t?.projectId === project._id)
-                return projecttask.length
-              })()}</h2>
-              <p>Total Tasks</p>
-              <span className={styles.statHint}>{todayTasksCount} tasks added today</span>
-            </div>
-
-            <div className={styles.statCard}>
-              <div className={styles.statIcon}>
-                <Clock size={24} color="#6366f1"/>
-              </div>
-              <h2>{hoursSpent}h</h2>
-              <p>Hours Spent</p>
-              <span className={styles.statHint}>12h remaining in budget</span>
-            </div>
-
-            <div className={styles.statCard}>
-              <div className={styles.statIcon}>
-                <CircleAlert size={24} color="#6366f1"/>
-              </div>
-              <h2>{(()=>{
-                const projecttask = tasks.filter(t => t?.projectId === project._id)
-                const pending = projecttask.filter(t => t.status !== "Completed" )
-                return pending.length
-              })()}</h2>
-              <p>Pending Tasks</p>
-              <span className={styles.statHint}>{(()=>{
-                const highprioritytask = tasks.filter(t => t?.projectId === project._id  && t?.priority === "High")
-                return highprioritytask.length
-              })()} high priority</span>
-            </div>
-          </div>
-
-          {/* Bottom */}
-          <div className={styles.bottomGrid}>
-            <div className={styles.activityCard}>
-              <h3>Recent Activity</h3>
-              <div className={styles.activityList}>
-                {project?.recentActivity?.map((p,index)=>(
-                  <div key={index} className={styles.activityItem}>
-                    <span className={styles.activityDot}></span>
-                    <div className={styles.activityContent}>
-                      <p>
-                        <b>{p?.user}</b> {p?.title}
-                      </p>
-                      <span className={styles.activityTask}>
-                        {(()=>{
-                          const task = tasks.find(t => t?._id ===p?.refs)
-                          return task?.title
-                        })()}
-                      </span>
-                    </div>
-                    <small className={styles.activityTime}>{timeAgo(p?.time)}</small>
+              {(project?.team?.assignedMembers || []).map((m, i) => {
+                const u = allUsers.find((usr) => String(usr._id) === String(m.userId));
+                return u?.profilepicture ? (
+                  <img
+                    key={i}
+                    src={u.profilepicture}
+                    alt={u.name}
+                    title={u.name}
+                  />
+                ) : (
+                  <div
+                    key={i}
+                    className={styles.headerAvatarFallback}
+                    title={u?.name || "Member"}
+                  >
+                    {getInitials(u?.name || "M")}
                   </div>
-                ))}
-              </div>
-            </div>
-
-            <div className={styles.statusCard}>
-              <h3>Task Status</h3>
-              <div className={styles.doughnutWrapper}>
-                <TaskStatusDonut
-                  completed={completedCount}
-                  inProgress={inProgressCount}
-                  todo={todoCount}
-                />
-              </div>
-
-              <div className={styles.legend}>
-                <div className={styles.legendItem}>
-                  <span className={styles.legendDot} style={{background: "#10B981"}}></span>
-                  <span>Completed</span>
-                </div>
-                <div className={styles.legendItem}>
-                  <span className={styles.legendDot} style={{background: "#6D5BD0"}}></span>
-                  <span>In Progress</span>
-                </div>
-                <div className={styles.legendItem}>
-                  <span className={styles.legendDot} style={{background: "#CBD5E1"}}></span>
-                  <span>To Do</span>
-                </div>
-              </div>
+                );
+              })}
             </div>
           </div>
-        </>
-      ):tabs=== "tasks" ? (
-        <div className={styles.tasksSection}>
-          <div className={styles.taskFilters}>
-            {["All", "To Do", "In Progress","Pending", "Completed"].map(tab => (
+
+          <div className={styles.headerRight}>
+            <div className={styles.buttons}>
               <button
-                key={tab}
-                className={`${styles.filterTab} ${
-                  filter === tab ? styles.activeFilter : ""
-                }`}
-                onClick={() => setFilter(tab)}
+                type="button"
+                className={styles.addTaskBtn}
+                onClick={() => setModal(true)}
               >
-                {tab}
+                <Plus size={15} /> Add Task
               </button>
-            ))}
-          </div>
-
-          <div className={styles.taskTable}>
-            <div className={styles.tableHeader}>
-              <div className={styles.colTitle}>Title</div>
-              <div className={styles.colStatus}>Status</div>
-              <div className={styles.colPriority}>Priority</div>
-              <div className={styles.colAssignee}>Assignee</div>
-              <div className={styles.colDue}>Due date</div>
-              <div className={styles.colProgress}>Progress</div>
-            </div>
-
-            <div className={styles.tableBody}>
-              {filteredTasks.map(task => (
-                <div key={task._id} className={styles.tableRow}>
-                  <div className={styles.colTitle}>
-                    <input 
-                      type="checkbox" 
-                      checked={task.status === "Completed"}
-                      readOnly
-                      className={styles.checkbox}
-                    />
-                    <span className={task.status === "Completed" ? styles.completedText : ""}>
-                      {task?.title}
-                    </span>
-                  </div>
-                  <div className={styles.colStatus}>
-                    <span className={`${styles.statusBadgeTable} ${styles[task?.status.replace(" ", "")]}`}>
-                      {task?.status}
-                    </span>
-                  </div>
-                  
-                  <div className={styles.colPriority}>
-                    <span className={`${styles.priorityBadge} ${styles[task.priority]}`}>
-                      {task?.priority}
-                    </span>
-                  </div>
-                  <div className={styles.statuspriority}>
-                  <div className={styles.colStatus1}>
-                    <span className={`${styles.statusBadgeTable} ${styles[task?.status.replace(" ", "")]}`}>
-                      {task?.status}
-                    </span>
-                  </div>
-                  
-                  <div className={styles.colPriority1}>
-                    <span className={`${styles.priorityBadge} ${styles[task.priority]}`}>
-                      {task?.priority}
-                    </span>
-                  </div>
-                  </div>
-                  
-                  <div className={styles.colAssignee}>
-                    {(()=>{
-                      const user = alluser.find(u => u._id === task.assignedto)
-                      return user?.name || "Unassigned"
-                    })()}
-                  </div>
-                  
-                  <div className={styles.colDue}>
-                    {new Date(task?.dueAt).toLocaleDateString("en-US",{
-                      day:"numeric",
-                      month:"short",
-                      year:"numeric"
-                    })}
-                  </div>
-                  
-                  <div className={styles.colProgress}>
-                    {task.progress || 0} / 4
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      ):tabs === "files" ?(
-         <div className={styles.filesGrid}>
-          {files.map((url, i) => {
-            const meta = getFileMeta(url);
-
-            return (
-              <a
-                key={i}
-                href={url}
-                target="_blank"
-                rel="noreferrer"
-                className={styles.fileCard}
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                onClick={() => setShowEditModal(true)}
               >
-                <div className={styles.fileIcon}>
-                  {getFileIcon(meta.type)}
-                </div>
+                Edit Project
+              </button>
+              <button
+                type="button"
+                className={styles.riskBtn}
+                onClick={() => setShowIssueModal(true)}
+              >
+                <ShieldAlert size={15} /> Raise Risk
+              </button>
+            </div>
 
-                <div className={styles.fileInfo}>
-                  <p className={styles.fileName}>{meta.name}</p>
-                  <span className={styles.fileMeta}>2.4 MB • Oct 10, 2024</span>
-                </div>
-
-                <div className={styles.fileUploader}>
-                  <div className={styles.uploaderAvatar}>JD</div>
-                  <span>Uploaded by Jane Doe</span>
-                </div>
-              </a>
-            );
-          })}
-
-          {/* Upload Card */}
-          <div className={`${styles.fileCard} ${styles.uploadCard}`}>
-            <div className={styles.uploadIcon}>⬇</div>
-            <p>Upload File</p>
-            <span>or drag & drop</span>
+            <div className={styles.progressInfo}>
+              <span className={styles.progressLabel}>Completion</span>
+              <span className={styles.progressValue}>{progress}%</span>
+            </div>
+            <div className={styles.progressBar}>
+              <div className={styles.progressFill} style={{ width: `${progress}%` }} />
+            </div>
           </div>
         </div>
-      ):(
-        <div className={styles.milestonesSection}>
-          <div className={styles.timeline}>
-            {project?.milestones && project.milestones.length > 0 ? (
-              project.milestones.map((milestone, index) => {
-                // Determine milestone status and icon
-                const today = new Date();
-                const milestoneDate = new Date(milestone.dueDate);
-                let statusClass = styles.upcoming;
-                let statusText = "Upcoming";
-                let iconContent = "📋";
 
-                if (milestone.status === "Completed") {
-                  statusClass = styles.completed;
-                  statusText = "Completed";
-                  iconContent = "✓";
-                } else if (milestone.status === "In Progress") {
-                  statusClass = styles.inProgress;
-                  statusText = "In Progress";
-                  iconContent = <Clock size={20} />;
-                } else if (milestoneDate < today) {
-                  statusClass = styles.overdue;
-                  statusText = "Overdue";
-                  iconContent = "⚠";
-                }
+        {/* Tabs */}
+        <div className={styles.tabs}>
+          {[
+            { id: "overview", label: "Overview" },
+            { id: "tasks", label: `Tasks (${projectTasks.length})` },
+            { id: "risks", label: `Risks (${risks.length})` },
+            { id: "files", label: `Files (${files.length})` },
+            { id: "milestone", label: "Milestones" },
+          ].map((t) => (
+            <button
+              type="button"
+              key={t.id}
+              className={tabs === t.id ? styles.activeTab : styles.tab}
+              onClick={() => setTabs(t.id)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
 
-                return (
-                  <div key={index} className={styles.milestoneItem}>
-                    <div className={`${styles.milestoneIcon} ${statusClass}`}>
-                      {typeof iconContent === 'string' ? (
-                        <span>{iconContent}</span>
-                      ) : (
-                        iconContent
-                      )}
-                    </div>
-                    <div className={styles.milestoneContent}>
-                      <div className={styles.milestoneHeader}>
-                        <h4>{milestone.title}</h4>
-                        <span className={styles.milestoneDate}>
-                          📅 {new Date(milestone.dueDate).toLocaleDateString("en-US", {
-                            month: "short",
-                            day: "numeric",
-                            year: "numeric"
-                          })}
-                        </span>
-                      </div>
-                      <p>{milestone.description}</p>
-                      <span className={`${styles.milestoneStatus} ${
-                        milestone.status === "Completed" ? styles.completedStatus :
-                        milestone.status === "In Progress" ? styles.inProgressStatus :
-                        milestoneDate < today ? styles.overdueStatus :
-                        styles.upcomingStatus
-                      }`}>
-                        ● {statusText}
-                      </span>
-                    </div>
+        {/* TAB CONTENT */}
+        {tabs === "overview" && (
+          <>
+            <div className={styles.statsGrid}>
+              <div className={styles.statCard}>
+                <div className={styles.statIcon}>
+                  <CircleCheck size={22} color="#6366f1" />
+                </div>
+                <h2>{projectTasks.length}</h2>
+                <p>Total Tasks</p>
+                <span className={styles.statHint}>{completedCount} completed</span>
+              </div>
+
+              <div className={styles.statCard}>
+                <div className={styles.statIcon}>
+                  <Clock size={22} color="#38bdf8" />
+                </div>
+                <h2>{hoursSpent}h</h2>
+                <p>Completed Task Lead Time</p>
+                <span className={styles.statHint}>Tracked across closed tickets</span>
+              </div>
+
+              <div className={styles.statCard}>
+                <div className={styles.statIcon}>
+                  <CircleAlert size={22} color="#f59e0b" />
+                </div>
+                <h2>{projectTasks.length - completedCount}</h2>
+                <p>Open Tasks</p>
+                <span className={styles.statHint}>
+                  {openRisks} open project risk{openRisks === 1 ? "" : "s"}
+                </span>
+              </div>
+            </div>
+
+            <div className={styles.bottomGrid}>
+              <div className={styles.activityCard}>
+                <h3>Recent Activity</h3>
+                <div className={styles.activityList}>
+                  {!project?.recentActivity?.length ? (
+                    <p className={styles.emptyText}>No recent project activity logged.</p>
+                  ) : (
+                    [...project.recentActivity]
+                      .reverse()
+                      .slice(0, 12)
+                      .map((act, index) => (
+                        <div key={index} className={styles.activityItem}>
+                          <span className={styles.activityDot} />
+                          <div className={styles.activityContent}>
+                            <p>
+                              <b>{act?.user || "System"}</b> · {act?.title}
+                            </p>
+                          </div>
+                          <small className={styles.activityTime}>
+                            {formatDateTimeShort(act?.time)}
+                          </small>
+                        </div>
+                      ))
+                  )}
+                </div>
+              </div>
+
+              <div className={styles.donutCard}>
+                <h3>Task Distribution</h3>
+                <div className={styles.donutWrap}>
+                  <TaskStatusDonut
+                    completed={completedCount}
+                    inProgress={inProgressCount}
+                    todo={todoCount}
+                  />
+                </div>
+                <div className={styles.legend}>
+                  <div className={styles.legendItem}>
+                    <span className={styles.legendDot} style={{ background: "#10B981" }} />
+                    <span>Completed ({completedCount})</span>
                   </div>
-                );
-              })
+                  <div className={styles.legendItem}>
+                    <span className={styles.legendDot} style={{ background: "#6D5BD0" }} />
+                    <span>In Progress / Review ({inProgressCount})</span>
+                  </div>
+                  <div className={styles.legendItem}>
+                    <span className={styles.legendDot} style={{ background: "#475569" }} />
+                    <span>To Do ({todoCount})</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+
+        {tabs === "tasks" && (
+          <div className={styles.tasksSection}>
+            <div className={styles.taskFilters}>
+              {["All", "To Do", "Pending", "In Progress", "In Review", "Completed"].map(
+                (tab) => (
+                  <button
+                    type="button"
+                    key={tab}
+                    className={`${styles.filterTab} ${
+                      taskFilter === tab ? styles.activeFilter : ""
+                    }`}
+                    onClick={() => setTaskFilter(tab)}
+                  >
+                    {tab}
+                  </button>
+                )
+              )}
+            </div>
+
+            {filteredTasks.length === 0 ? (
+              <p className={styles.emptyText}>No tasks match this status filter.</p>
             ) : (
-              // Default milestones if none exist
-              <>
-                <div className={styles.milestoneItem}>
-                  <div className={`${styles.milestoneIcon} ${styles.completed}`}>
-                    <span>✓</span>
-                  </div>
-                  <div className={styles.milestoneContent}>
-                    <div className={styles.milestoneHeader}>
-                      <h4>Project Kickoff</h4>
-                      <span className={styles.milestoneDate}>
-                        📅 {new Date(project?.timeline?.startDate).toLocaleDateString("en-US", {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric"
-                        })}
-                      </span>
+              <div className={styles.taskListCards}>
+                {filteredTasks.map((task) => {
+                  const assignee = allUsers.find(
+                    (u) => String(u._id) === String(task.assignedto)
+                  );
+                  return (
+                    <div key={task._id} className={styles.taskItemCard}>
+                      <div>
+                        <h4>{task.title}</h4>
+                        <p>
+                          Assignee: {assignee?.name || "Unassigned"} · Due{" "}
+                          {formatDateShort(task.dueAt)}
+                        </p>
+                      </div>
+                      <div className={styles.taskItemBadges}>
+                        <span className={styles.badgePill}>{task.priority}</span>
+                        <span className={styles.badgePill}>{task.status}</span>
+                      </div>
                     </div>
-                    <p>Initial meeting with stakeholders to define scope and requirements.</p>
-                    <span className={`${styles.milestoneStatus} ${styles.completedStatus}`}>
-                      ● Completed
-                    </span>
-                  </div>
-                </div>
-
-                <div className={styles.milestoneItem}>
-                  <div className={`${styles.milestoneIcon} ${styles.inProgress}`}>
-                    <Clock size={20} />
-                  </div>
-                  <div className={styles.milestoneContent}>
-                    <div className={styles.milestoneHeader}>
-                      <h4>Development Phase</h4>
-                      <span className={styles.milestoneDate}>📅 In Progress</span>
-                    </div>
-                    <p>Active development and implementation of project deliverables.</p>
-                    <span className={`${styles.milestoneStatus} ${styles.inProgressStatus}`}>
-                      ● In Progress
-                    </span>
-                  </div>
-                </div>
-
-                <div className={styles.milestoneItem}>
-                  <div className={`${styles.milestoneIcon} ${styles.upcoming}`}>
-                    <span>🚀</span>
-                  </div>
-                  <div className={styles.milestoneContent}>
-                    <div className={styles.milestoneHeader}>
-                      <h4>Project Launch</h4>
-                      <span className={styles.milestoneDate}>
-                        📅 {new Date(project?.timeline?.endDate).toLocaleDateString("en-US", {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric"
-                        })}
-                      </span>
-                    </div>
-                    <p>Official project launch and delivery to stakeholders.</p>
-                    <span className={`${styles.milestoneStatus} ${styles.upcomingStatus}`}>
-                      ● Upcoming
-                    </span>
-                  </div>
-                </div>
-              </>
+                  );
+                })}
+              </div>
             )}
           </div>
-        </div>
-      )}
-     
-      {/* Create Task Modal */}
+        )}
+
+        {tabs === "risks" && (
+          <div className={styles.risksPanel}>
+            <div className={styles.risksTop}>
+              <h3>Project Risks &amp; Escalations</h3>
+              <button
+                type="button"
+                className={styles.riskBtn}
+                onClick={() => setShowIssueModal(true)}
+              >
+                <Plus size={14} /> Log New Risk
+              </button>
+            </div>
+
+            {risks.length === 0 ? (
+              <p className={styles.emptyText}>No project risks raised.</p>
+            ) : (
+              <div className={styles.risksGrid}>
+                {risks.map((risk) => {
+                  const isResolved = risk.status === "Resolved";
+                  return (
+                    <div
+                      key={risk._id}
+                      className={styles.riskCard}
+                      onClick={() => setSelectedRisk(risk)}
+                    >
+                      <div className={styles.riskCardTop}>
+                        <span className={`${styles.severityTag} ${styles[risk.severity?.toLowerCase()] || ""}`}>
+                          {risk.severity || "Medium"}
+                        </span>
+                        <span className={isResolved ? styles.resolvedPill : styles.raisedPill}>
+                          {risk.status || "Raised"}
+                        </span>
+                      </div>
+                      <h4>{risk.title}</h4>
+                      <p>{risk.details}</p>
+                      <div className={styles.riskCardBottom}>
+                        <span>{risk.category || "General"}</span>
+                        {!isResolved && (
+                          <button
+                            type="button"
+                            className={styles.resolveBtn}
+                            disabled={resolvingRiskId === risk._id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleResolveRisk(risk._id, "Resolved");
+                            }}
+                          >
+                            <CheckCircle2 size={14} />{" "}
+                            {resolvingRiskId === risk._id ? "Updating..." : "Mark Resolved"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {tabs === "files" && (
+          <div className={styles.filesGrid}>
+            {files.length === 0 ? (
+              <p className={styles.emptyText}>No task files uploaded for this project yet.</p>
+            ) : (
+              files.map((f, i) => (
+                <a
+                  key={i}
+                  href={f.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={styles.fileCard}
+                >
+                  <div className={styles.fileIcon}>
+                    {f.kind === "image" ? (
+                      <ImageIcon size={28} />
+                    ) : f.kind === "pdf" ? (
+                      <FileText size={28} />
+                    ) : f.kind === "excel" ? (
+                      <FileSpreadsheet size={28} />
+                    ) : (
+                      <File size={28} />
+                    )}
+                  </div>
+                  <div className={styles.fileInfo}>
+                    <p className={styles.fileName}>{f.name}</p>
+                    <span className={styles.fileMeta}>
+                      Task: {f.taskTitle} · {f.uploaderName}
+                    </span>
+                  </div>
+                </a>
+              ))
+            )}
+          </div>
+        )}
+
+        {tabs === "milestone" && (
+          <div className={styles.milestonesSection}>
+            <div className={styles.milestoneItem}>
+              <div className={`${styles.milestoneIcon} ${styles.completed}`}>✓</div>
+              <div className={styles.milestoneContent}>
+                <h4>Project Kickoff</h4>
+                <p>Planned start: {formatDateShort(project?.timeline?.startDate)}</p>
+              </div>
+            </div>
+            <div className={styles.milestoneItem}>
+              <div className={`${styles.milestoneIcon} ${styles.inProgress}`}>
+                <Clock size={18} />
+              </div>
+              <div className={styles.milestoneContent}>
+                <h4>Execution &amp; Sprint Delivery</h4>
+                <p>
+                  {completedCount} of {projectTasks.length} tasks completed ({progress}%)
+                </p>
+              </div>
+            </div>
+            <div className={styles.milestoneItem}>
+              <div className={`${styles.milestoneIcon} ${styles.upcoming}`}>→</div>
+              <div className={styles.milestoneContent}>
+                <h4>Target Delivery Date</h4>
+                <p>Target end: {formatDateShort(project?.timeline?.endDate)}</p>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* CREATE TASK MODAL */}
       {modal && (
         <Createtaskmodal
           modal={modal}
           setModal={setModal}
-          user={user}
           projects={projects}
+          users={allUsers}
+          defaultProjectId={project._id}
         />
       )}
 
-        {showModal && (
-               <div className={styles.overlay} onClick={()=>{setShowModal(false)}}>
-            <div className={styles.modalWrap} onClick={(e) => e.stopPropagation()}>
-              {/* LEFT - MAIN FORM */}
-              <div className={styles.left2}>
-                <h3 className={styles.formTitle}>Update project :</h3>
-      
-                <label className={styles.label}>Project Name :</label>
-                <input
-                  className={styles.input}
-                  value={projectName}
-                  onChange={(e) => setProjectName(e.target.value)}
-                  placeholder="Project Name"
-                />
-      
-                <label className={styles.label}>Project Manager :</label>
+      {/* EDIT PROJECT MODAL */}
+      {showEditModal && (
+        <div
+          className={styles.overlay}
+          onClick={() => !savingProject && setShowEditModal(false)}
+        >
+          <div className={styles.modalWrap} onClick={(e) => e.stopPropagation()}>
+            <div className={styles.left2}>
+              <div className={styles.modalTopHead}>
+                <h3 className={styles.formTitle}>Edit Project</h3>
+                <button
+                  type="button"
+                  className={styles.modalCloseBtn}
+                  onClick={() => !savingProject && setShowEditModal(false)}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <label className={styles.label}>Project Name *</label>
+              <input
+                className={styles.input}
+                value={projectName}
+                onChange={(e) => setProjectName(e.target.value)}
+              />
+
+              <label className={styles.label}>Project Manager *</label>
+              <select
+                className={styles.input}
+                value={managerId}
+                onChange={(e) => setManagerId(e.target.value)}
+              >
+                <option value="">Select Manager</option>
+                {managers.map((m) => (
+                  <option key={m._id} value={m._id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+
+              <div className={styles.row}>
+                <div>
+                  <label className={styles.label}>Start Date *</label>
+                  <input
+                    type="date"
+                    className={styles.input}
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className={styles.label}>End Date *</label>
+                  <input
+                    type="date"
+                    className={styles.input}
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <label className={styles.label}>Add Member &amp; Role</label>
+              <div className={styles.pairRow}>
                 <select
                   className={styles.input}
-                  value={managerId}
-                  onChange={(e) => setManagerId(e.target.value)}
+                  value={selectedMember}
+                  onChange={(e) => setSelectedMember(e.target.value)}
                 >
-                  <option value="">Select Manager</option>
-                  {managers.map((m) => (
-                    <option key={m._id} value={m._id}>
-                      {m.name} ({m.designation.name})
+                  <option value="">Select Member</option>
+                  {allUsers.map((emp) => (
+                    <option key={emp._id} value={emp._id}>
+                      {emp.name}
                     </option>
                   ))}
                 </select>
-      
-                <div className={styles.row}>
-                  <div style={{ flex: 1 }}>
-                    <label className={styles.label}>Project Duration :</label>
-                    <input
-                      type="date"
-                      className={styles.input}
-                      value={startDate}
-                      onChange={(e) => setStartDate(e.target.value)}
-                    />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                  <label className={width<=440?styles.htao:styles.label}>&nbsp;</label>
-                    <input
-                      type="date"
-                      className={styles.input}
-                      value={endDate}
-                      onChange={(e) => setEndDate(e.target.value)}
-                    />
-                  </div>
-                </div>
-      
-                <div className={styles.row}>
-                  <div style={{ flex: 1 }}>
-                    <label className={styles.label}>{width<=440 ?"Assign Member & roles":"Assign Members"}</label>
-                    <select
-                      className={styles.input}
-                      value={selectedMember}
-                      onChange={(e) => setSelectedMember(e.target.value)}
-                    >
-                      <option value="">Select employee</option>
-                      {alluser.map((emp) => (
-                        <option
-                          key={emp._id}
-                          value={emp._id}
-                          disabled={isSelected(emp._id)}
-                        >
-                          {emp.name} — {emp.designation.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-      
-                  <div style={{ width: 8 , display:"none"}} />
-      
-                  <div style={{ flex: 1 }}>
-                    <label className={width<=440?styles.htao:styles.label} >Role :</label>
-                    <select
-                      ref={roleSelectRef}
-                      className={styles.input}
-                      value={selectedRole}
-                      onChange={(e) => setSelectedRole(e.target.value)}
-                      disabled={!selectedMember}
-                    >
-                      <option value="">Select role</option>
-                      {roles.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
-                      ))}
-                      <option value="Other">Other</option>
-                    </select>
-                  </div>
-                </div>
-      
-                <div className={styles.addRow}>
-                  <button
-                    className={styles.addBtn}
-                    onClick={addPair}
-                    disabled={!selectedMember || !selectedRole}
-                  >
-                    Add
-                  </button>
-                </div>
-      
-                <label className={styles.label}>Description :</label>
-                <textarea
-                  className={styles.textarea}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Project description..."
-                />
-      
-                {/* Selected chips */}
-                <div className={styles.selectedWrap}>
-                  {team.map((t) => {
-                    const emp = alluser.find((e) => e._id === t.userId);
+                <select
+                  className={styles.input}
+                  value={selectedRole}
+                  onChange={(e) => setSelectedRole(e.target.value)}
+                >
+                  <option value="">Select Role</option>
+                  {ROLE_OPTIONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className={styles.addBtn}
+                  onClick={addPair}
+                  disabled={!selectedMember || !selectedRole}
+                >
+                  Add
+                </button>
+              </div>
+
+              <label className={styles.label}>Description *</label>
+              <textarea
+                className={styles.textarea}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+
+              <div className={styles.selectedWrap}>
+                {team.map((t) => {
+                  const emp = allUsers.find((e) => String(e._id) === String(t.userId));
+                  return (
+                    <div key={t.userId} className={styles.chip}>
+                      <div className={styles.chipAvatarFallback}>
+                        {getInitials(emp?.name)}
+                      </div>
+                      <div className={styles.chipText}>
+                        <div className={styles.chipName}>{emp?.name || "Member"}</div>
+                        <div className={styles.chipRole}>{t.role}</div>
+                      </div>
+                      <button
+                        type="button"
+                        className={styles.chipRemove}
+                        onClick={() => removePair(t.userId)}
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className={styles.formFooter}>
+                <button
+                  type="button"
+                  className={styles.cancelBtn}
+                  onClick={() => !savingProject && setShowEditModal(false)}
+                  disabled={savingProject}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className={styles.createBtn}
+                  onClick={handleUpdateProject}
+                  disabled={savingProject}
+                >
+                  {savingProject ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </div>
+
+            <div className={styles.right2}>
+              <input
+                className={styles.search}
+                placeholder="Search employees..."
+                value={memberSearch}
+                onChange={(e) => setMemberSearch(e.target.value)}
+              />
+              <div className={styles.employeesList}>
+                {allUsers
+                  .filter(
+                    (emp) =>
+                      !memberSearch.trim() ||
+                      emp.name?.toLowerCase().includes(memberSearch.toLowerCase())
+                  )
+                  .map((emp) => {
+                    const alreadyIn = team.some(
+                      (t) => String(t.userId) === String(emp._id)
+                    );
                     return (
-                      <div key={t.userId} className={styles.chip}>
-                        <img
-                          src={emp?.profilepicture || `https://i.pravatar.cc/40?u=${t.userId}`}
-                          alt=""
-                          className={styles.chipAvatar}
-                        />
-                        <div className={styles.chipText}>
-                          <div className={styles.chipName}>{emp?.name || "Unknown"}</div>
-                          <div className={styles.chipRole}>{t.role}</div>
+                      <div
+                        key={emp._id}
+                        className={`${styles.empCard} ${alreadyIn ? styles.disabled : ""}`}
+                        onClick={() => {
+                          if (!alreadyIn) setSelectedMember(emp._id);
+                        }}
+                      >
+                        <div className={styles.chipAvatarFallback}>
+                          {getInitials(emp.name)}
                         </div>
-                        <button
-                          className={styles.chipRemove}
-                          onClick={() => removePair(t.userId)}
-                          aria-label="remove"
-                        >
-                          <X/>
-                        </button>
+                        <div className={styles.empInfo}>
+                          <div className={styles.empName}>{emp.name}</div>
+                          <div className={styles.empRoleSmall}>
+                            {emp.role || emp?.designation?.name || "Employee"}
+                          </div>
+                        </div>
                       </div>
                     );
                   })}
-                </div>
-      
-                <div className={styles.formFooter}>
-                  <button className={styles.cancelBtn} onClick={()=>{setShowModal(false)}}>
-                    Cancel
-                  </button>
-                  <button className={styles.createBtn} onClick={handleCreateProject}>
-                    {loadingUsers?"Updating...":"Update"}
-                  </button>
-                </div>
-              </div>
-      
-              {/* RIGHT - employee + skills */}
-              <div className={styles.right2}>
-                <div className={styles.searchWrap}>
-                  <input className={styles.search} placeholder="Search..." />
-                </div>
-      
-                <div className={styles.employeesList}>
-                  {loadingUsers ? (
-                    <div className={styles.loading}>Loading employees...</div>
-                  ) : (
-                    alluser.map((emp) => (
-                      <div
-                        key={emp._id}
-                        className={`${styles.empCard} ${isSelected(emp._id) ? styles.disabled : ""}`}
-                        onClick={() => pickEmployeeQuick(emp._id)}
-                      >
-                        <img
-                          src={emp.profilepicture || `https://i.pravatar.cc/40?u=${emp._id}`}
-                          alt=""
-                          className={styles.empAvatar}
-                        />
-                        <div className={styles.empInfo}>
-                          <div className={styles.empName}>{emp.name}</div>
-                          <div className={styles.empRoleSmall}>{emp.designation.name}</div>
-                          {/* show skills */}
-                          {/* <div className={styles.skillRow}>
-                            {staticSkills.slice(0, 4).map((s) => (
-                              <button
-                                key={s}
-                                className={styles.skillTag}
-                                onClick={(ev) => {
-                                  ev.stopPropagation();
-                                  // set member if not set
-                                  if (!selectedMember) setSelectedMember(emp._id);
-                                  onSkillClick(s);
-                                }}
-                              >
-                                {s}
-                              </button>
-                            ))}
-                          </div> */}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-      
-                {/* bottom simple selected summary with custom scrollbar */}
-                <div className={styles.selectedPanel}>
-                  <div className={styles.selectedTitle}>Selected</div>
-                  <div className={styles.selectedScroll}>
-                    {team.map((t) => {
-                      const emp = alluser.find((e) => e._id === t.userId);
-                      return (
-                        <div className={styles.selectedRow} key={t.userId}>
-                          <img
-                            src={emp?.profilepicture || `https://i.pravatar.cc/40?u=${t.userId}`}
-                            alt=""
-                            className={styles.smallAvatar}
-                          />
-                          <div className={styles.selectedName}>{emp?.name || "---"}</div>
-                          <button
-                            className={styles.smallRemove}
-                            onClick={() => removePair(t.userId)}
-                          >
-                            <X/>
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
               </div>
             </div>
           </div>
-          )}
+        </div>
+      )}
 
+      {/* RAISE ISSUE MODAL */}
+      {showIssueModal && (
+        <div
+          className={styles.overlay}
+          onClick={() => !savingIssue && setShowIssueModal(false)}
+        >
+          <form
+            className={styles.riskModal}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleRaiseIssue}
+          >
+            <div className={styles.modalTopHead}>
+              <h3 className={styles.formTitle}>Raise Project Risk</h3>
+              <button
+                type="button"
+                className={styles.modalCloseBtn}
+                onClick={() => !savingIssue && setShowIssueModal(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <label className={styles.label}>Risk Title *</label>
+            <input
+              className={styles.input}
+              value={issueTitle}
+              onChange={(e) => setIssueTitle(e.target.value)}
+              placeholder="API gateway rate-limit blocker"
+              required
+            />
+
+            <div className={styles.row}>
+              <div>
+                <label className={styles.label}>Category *</label>
+                <select
+                  className={styles.input}
+                  value={issueCategory}
+                  onChange={(e) => setIssueCategory(e.target.value)}
+                >
+                  <option value="Technical">Technical</option>
+                  <option value="Timeline">Timeline</option>
+                  <option value="Resource">Resource</option>
+                  <option value="Security">Security</option>
+                  <option value="Scope">Scope</option>
+                </select>
+              </div>
+              <div>
+                <label className={styles.label}>Severity *</label>
+                <select
+                  className={styles.input}
+                  value={issueSeverity}
+                  onChange={(e) => setIssueSeverity(e.target.value)}
+                >
+                  <option value="Low">Low</option>
+                  <option value="Medium">Medium</option>
+                  <option value="High">High</option>
+                  <option value="Critical">Critical</option>
+                </select>
+              </div>
+            </div>
+
+            <label className={styles.label}>Details *</label>
+            <textarea
+              className={styles.textarea}
+              value={issueDescription}
+              onChange={(e) => setIssueDescription(e.target.value)}
+              placeholder="Impact, mitigation plan, and owners..."
+              required
+            />
+
+            <div className={styles.formFooter}>
+              <button
+                type="button"
+                className={styles.cancelBtn}
+                onClick={() => setShowIssueModal(false)}
+                disabled={savingIssue}
+              >
+                Cancel
+              </button>
+              <button type="submit" className={styles.createBtn} disabled={savingIssue}>
+                {savingIssue ? "Submitting..." : "Raise Risk"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* RISK DETAIL OVERLAY */}
+      {selectedRisk && (
+        <div className={styles.overlay} onClick={() => setSelectedRisk(null)}>
+          <div className={styles.riskModal} onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalTopHead}>
+              <h3 className={styles.formTitle}>{selectedRisk.title}</h3>
+              <button
+                type="button"
+                className={styles.modalCloseBtn}
+                onClick={() => setSelectedRisk(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p className={styles.riskModalMeta}>
+              Category: {selectedRisk.category} · Severity: {selectedRisk.severity} · Status:{" "}
+              {selectedRisk.status}
+            </p>
+            <p className={styles.riskModalDesc}>{selectedRisk.details}</p>
+            <div className={styles.formFooter}>
+              <button
+                type="button"
+                className={styles.cancelBtn}
+                onClick={() => setSelectedRisk(null)}
+              >
+                Close
+              </button>
+              {selectedRisk.status !== "Resolved" && (
+                <button
+                  type="button"
+                  className={styles.createBtn}
+                  onClick={() => handleResolveRisk(selectedRisk._id, "Resolved")}
+                  disabled={resolvingRiskId === selectedRisk._id}
+                >
+                  {resolvingRiskId === selectedRisk._id
+                    ? "Resolving..."
+                    : "Mark as Resolved"}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

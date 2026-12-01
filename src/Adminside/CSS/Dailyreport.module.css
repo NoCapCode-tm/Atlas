@@ -144,3 +144,99 @@
     padding: 28px 10px;
   }
 }
+
+.inner {
+  max-width: 1920px;
+  margin: 0 auto;
+}
+
+.subText {
+  color: #94a3b8;
+  font-size: 14px;
+  margin: 4px 0 0;
+}
+
+.refreshBtn {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 15px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #e2e8f0;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+@keyframes spinDr {
+  to { transform: rotate(360deg); }
+}
+
+.spin {
+  animation: spinDr 0.9s linear infinite;
+}
+
+.kpiRow {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.kpiCard {
+  background: rgba(16, 18, 25, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  padding: 18px 20px;
+}
+
+.kpiCard span {
+  display: block;
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.kpiCard strong {
+  display: block;
+  margin-top: 8px;
+  font-size: 26px;
+  color: #f8fafc;
+}
+
+.card,
+.summaryCard {
+  background: rgba(16, 18, 25, 0.92) !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+}
+
+.big {
+  color: #f8fafc !important;
+}
+
+.chartArea {
+  height: 290px !important;
+}
+
+@media (max-width: 960px) {
+  .kpiRow {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 520px) {
+  .kpiRow {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (min-width: 2400px) {
+  .inner {
+    max-width: 2240px;
+  }
+}

@@ -1,206 +1,185 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import styles from "../CSS/Performanceheatmap.module.css";
-import axios from "axios";
 import { InfoTooltip } from "./InfoTooltip";
-import { ChevronDown, SlidersHorizontal } from "lucide-react";
-import { API_URL } from "../../config";
+import { ChevronDown, RefreshCw } from "lucide-react";
+import { ChartCardSkeleton, KpiRowSkeleton } from "./AdminSkeleton";
+import { useAdminResources } from "../context/AdminDataContext";
+import { getInitials } from "../utils/apiClient";
 
-const COLORS = [
-  "#000000",
-  "#123F2C",
-  "#246F47",
-  "#43A56C",
-  "#5FD89B",
-];
 const PerformanceHeatmap = () => {
-  const [reports, setReports] = useState([]);
-  const [employees, setEmployees] = useState([]);
   const [selectedEmp, setSelectedEmp] = useState("");
 
-  useEffect(() => {
-    async function fetchData() {
-      const res1 = await axios.get(`${API_URL}admin/getreports`);
-      const res2 = await axios.get(`${API_URL}admin/getalluser`);
-      setReports(res1.data.message);
-      setEmployees(res2.data.message);
-    }
-    fetchData();
-  }, []);
+  const { data, isLoading, isRefreshing, refresh } = useAdminResources([
+    "reports",
+    "employees",
+  ]);
 
-  // Filter reports by employee + time range
-const filteredReports = useMemo(() => {
-  if (!selectedEmp) return reports;
+  const reports = Array.isArray(data.reports) ? data.reports : [];
+  const employees = Array.isArray(data.employees) ? data.employees : [];
 
-  return reports.filter(report => report.user === selectedEmp);
-}, [reports, selectedEmp]);
-  // Count submissions per day
-  const dateMap = {};
-  filteredReports.forEach(rep => {
-    const d = new Date(rep.date).toDateString();
-    dateMap[d] = (dateMap[d] || 0) + rep.relatedtasks.length;
-  });
+  const filteredReports = useMemo(() => {
+    if (!selectedEmp) return reports;
+    return reports.filter(
+      (r) => String(r.user?._id || r.user || r.userId) === String(selectedEmp)
+    );
+  }, [reports, selectedEmp]);
 
-  // Build last X days grid
-const daysArray = useMemo(() => {
-  const dateMap = {};
-
-  filteredReports.forEach(report => {
-    const key = new Date(report.date).toDateString();
-
-    dateMap[key] =
-      (dateMap[key] || 0) + (report.relatedtasks?.length || 0);
-  });
-
-  const endDate = new Date();
-  endDate.setHours(0, 0, 0, 0);
-
-  const startDate = new Date(endDate);
-  startDate.setDate(startDate.getDate() - 364);
-
-  // GitHub starts the grid from Sunday
-  startDate.setDate(startDate.getDate() - startDate.getDay());
-
-  const arr = [];
-
-  const current = new Date(startDate);
-
-  while (current <= endDate) {
-    const key = current.toDateString();
-
-    const count = dateMap[key] || 0;
-
-    let color = "#000000";
-
-    if (count === 1) color = "#123F2C";
-    else if (count === 2) color = "#246F47";
-    else if (count <= 4) color = "#43A56C";
-    else if (count > 4) color = "#5FD89B";
-
-    arr.push({
-      date: new Date(current),
-      count,
-      color,
+  const daysArray = useMemo(() => {
+    const dateMap = {};
+    filteredReports.forEach((report) => {
+      if (!report?.date) return;
+      const key = new Date(report.date).toDateString();
+      const weight = Math.max(1, report.relatedtasks?.length || 0);
+      dateMap[key] = (dateMap[key] || 0) + weight;
     });
 
-    current.setDate(current.getDate() + 1);
-  }
+    const endDate = new Date();
+    endDate.setHours(0, 0, 0, 0);
 
-  return arr;
-}, [filteredReports]);
+    const startDate = new Date(endDate);
+    startDate.setDate(startDate.getDate() - 364);
+    startDate.setDate(startDate.getDate() - startDate.getDay());
 
-  // Summary
- const totalSubmitted = filteredReports.length;
+    const arr = [];
+    const current = new Date(startDate);
+    while (current <= endDate) {
+      const key = current.toDateString();
+      const count = dateMap[key] || 0;
 
-const totalTasks = filteredReports.reduce(
-    (sum, report) => sum + report.relatedtasks.length,
+      let color = "#0f131b";
+      if (count === 1) color = "#123F2C";
+      else if (count === 2) color = "#246F47";
+      else if (count <= 4) color = "#43A56C";
+      else if (count > 4) color = "#5FD89B";
+
+      arr.push({ date: new Date(current), count, color });
+      current.setDate(current.getDate() + 1);
+    }
+    return arr;
+  }, [filteredReports]);
+
+  const totalSubmitted = filteredReports.length;
+  const totalTasks = filteredReports.reduce(
+    (sum, report) => sum + (report.relatedtasks?.length || 0),
     0
-);
+  );
+  const activeDays = daysArray.filter((day) => day.count > 0).length;
+  const consistencyPercent = daysArray.length
+    ? Math.round((activeDays / daysArray.length) * 100)
+    : 0;
 
-const activeDays = daysArray.filter(day => day.count > 0).length;
-
-const percent =
-    daysArray.length
-        ? Math.round((activeDays / daysArray.length) * 100)
-        : 0;
+  const selectedEmpObj = employees.find((e) => String(e._id) === String(selectedEmp));
 
   return (
     <div className={styles.page}>
-      <h1 className={styles.title}>Performance score Heatmap
-        <InfoTooltip text="Visual overview of performance scores across teams and individuals" />
-      </h1>
-      
-      <p className={styles.subtitle}>
-        Visual representation of team performance over time
-      </p>
-
-     <div className={styles.wrapper}>
-      <div className={styles.filters}>
-        {/* Employee */}
-
-        <div className={styles.selectWrapper}>
-          <div className={styles.leftIcon}>
-            {selectedEmp ? (
-              <img
-                src={
-                  employees.find((e) => e._id === selectedEmp)
-                    ?.profilepicture
-                }
-                alt=""
-              />
-            ) : (
-              <img
-                src={
-                  employees[0]?.profilepicture ||
-                  "https://i.pravatar.cc/100"
-                }
-                alt=""
-              />
-            )}
+      <div className={styles.inner}>
+        <div className={styles.topHeader}>
+          <div>
+            <h1 className={styles.title}>
+              Performance Activity Heatmap
+              <InfoTooltip text="Daily task & report contribution density across the last 52 weeks" />
+            </h1>
+            <p className={styles.subtitle}>
+              Visualizing daily execution cadence across individuals and the whole company
+            </p>
           </div>
-
-          <select
-            value={selectedEmp}
-            onChange={(e) => setSelectedEmp(e.target.value)}
-            className={styles.select}
+          <button
+            type="button"
+            className={styles.refreshBtn}
+            onClick={refresh}
+            disabled={isRefreshing}
           >
-            <option value="">Name</option>
-
-            {employees.map((emp) => (
-              <option key={emp._id} value={emp._id}>
-                {emp.name}
-              </option>
-            ))}
-          </select>
-
-          <ChevronDown size={18} className={styles.arrow} />
+            <RefreshCw size={15} className={isRefreshing ? styles.spin : ""} />
+            {isRefreshing ? "Syncing..." : "Refresh"}
+          </button>
         </div>
 
-        {/* Date */}
-
-        {/* <div className={styles.selectWrapper}>
-          <div className={styles.filterIcon}>
-            <SlidersHorizontal size={15} />
+        {isLoading ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+            <KpiRowSkeleton count={3} />
+            <ChartCardSkeleton height={220} />
           </div>
+        ) : (
+          <>
+            <div className={styles.wrapper}>
+              <div className={styles.filters}>
+                <div className={styles.selectWrapper}>
+                  <div className={styles.leftIcon}>
+                    {selectedEmpObj?.profilepicture ? (
+                      <img src={selectedEmpObj.profilepicture} alt={selectedEmpObj.name} />
+                    ) : (
+                      <span className={styles.initialsDot}>
+                        {selectedEmpObj ? getInitials(selectedEmpObj.name) : "All"}
+                      </span>
+                    )}
+                  </div>
 
-          <select
-            className={styles.select}
-            value={range}
-            onChange={(e) => setRange(Number(e.target.value))}
-          >
-            {dateRanges.map((r) => (
-              <option key={r.value} value={r.value}>
-                {r.label}
-              </option>
-            ))}
-          </select>
+                  <select
+                    value={selectedEmp}
+                    onChange={(e) => setSelectedEmp(e.target.value)}
+                    className={styles.select}
+                  >
+                    <option value="">All Employees</option>
+                    {employees.map((emp) => (
+                      <option key={emp._id} value={emp._id}>
+                        {emp.name}
+                      </option>
+                    ))}
+                  </select>
 
-          <ChevronDown size={18} className={styles.arrow} />
-        </div> */}
-      </div>
+                  <ChevronDown size={18} className={styles.arrow} />
+                </div>
 
-  <div className={styles.heatmap}>
-  {daysArray.map((day, index) => (
-    <div
-      key={index}
-      className={styles.box}
-      style={{ background: day.color }}
-      title={`${day.date.toDateString()}
-Tasks: ${day.count}`}
-    />
-  ))}
-</div>
-    </div>
+                <div className={styles.legendRow}>
+                  <span>Less</span>
+                  {["#0f131b", "#123F2C", "#246F47", "#43A56C", "#5FD89B"].map((c) => (
+                    <span
+                      key={c}
+                      className={styles.legendSquare}
+                      style={{ background: c }}
+                    />
+                  ))}
+                  <span>More</span>
+                </div>
+              </div>
 
-      {/* SUMMARY */}
-      <div className={styles.summaryCard}>
-        <h2 className={styles.summaryTitle}>
-          <span>Summary</span>
-        </h2>
+              <div className={styles.heatmapScroll}>
+                <div className={styles.heatmap}>
+                  {daysArray.map((day, index) => (
+                    <div
+                      key={index}
+                      className={styles.box}
+                      style={{ background: day.color }}
+                      title={`${day.date.toDateString()}\nActivity Points: ${day.count}`}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
 
-       <p>Contribution Days : <b>{activeDays}</b></p>
-<p>Total Reports : <b>{totalSubmitted}</b></p>
-<p>Total Tasks : <b>{totalTasks}</b></p>
-<p>Activity : <b>{percent}%</b></p>
+            <div className={styles.summaryCard}>
+              <h2 className={styles.summaryTitle}>52-Week Activity Summary</h2>
+              <div className={styles.summaryStats}>
+                <div className={styles.summaryMetric}>
+                  <span>Active Contribution Days</span>
+                  <strong>{activeDays}</strong>
+                </div>
+                <div className={styles.summaryMetric}>
+                  <span>Total Reports Submitted</span>
+                  <strong>{totalSubmitted}</strong>
+                </div>
+                <div className={styles.summaryMetric}>
+                  <span>Linked Tasks Reported</span>
+                  <strong>{totalTasks}</strong>
+                </div>
+                <div className={styles.summaryMetric}>
+                  <span>Annual Consistency</span>
+                  <strong>{consistencyPercent}%</strong>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

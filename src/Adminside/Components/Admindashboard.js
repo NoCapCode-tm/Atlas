@@ -1,13 +1,12 @@
-import { API_URL } from "../../config";
-import React, { useEffect, useState, useMemo } from 'react'
-import styles from '../CSS/admindashboard.module.css'
+import React, { useMemo, useState } from "react";
+import styles from "../CSS/admindashboard.module.css";
 import {
-  UserPlus, Plus, Users, DollarSign,
-  GraduationCap, FolderKanban,
-  TriangleAlert, X, ChevronUp, ChevronDown,
-  MoreVertical,
   ChevronRight,
-  ChevronLeft
+  ChevronLeft,
+  Eye,
+  Plus,
+  RefreshCw,
+  X,
 } from "lucide-react";
 import {
   AreaChart,
@@ -15,1195 +14,1011 @@ import {
   XAxis,
   CartesianGrid,
   ResponsiveContainer,
-  Tooltip
+  Tooltip,
 } from "recharts";
-import { Tag } from "primereact/tag";
-import axios from 'axios';
-import { toast } from 'react-toastify';
-import { useNavigate } from 'react-router';
-import Createtaskmodal from './Createtaskmodal';
-import { InfoTooltip } from './InfoTooltip';
+import { useNavigate } from "react-router-dom";
+import { InfoTooltip } from "./InfoTooltip";
+import { useAdminData, useAdminResources } from "../context/AdminDataContext";
+import {
+  apiClient,
+  extractResponsePayload,
+  formatHours,
+  getInitials,
+  getUserEmail,
+  notifyError,
+  notifySuccess,
+  safePercent,
+} from "../utils/apiClient";
+import {
+  ChartCardSkeleton,
+  KpiRowSkeleton,
+  TableSkeleton,
+} from "./AdminSkeleton";
 
-
-// const toISTDateKey = (date) =>
-//   new Date(date).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-
-// const getYesterdayISTKey = () => {
-//   const d = new Date(
-//     new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" })
-//   );
-//   d.setDate(d.getDate() - 1);
-//   return toISTDateKey(d);
-// };
-
-// const getLast7DaysIST = () => {
-//   const days = [];
-//   const today = new Date(
-//     new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" })
-//   );
-//   today.setHours(0, 0, 0, 0);
-
-//   for (let i = 6; i >= 0; i--) {
-//     const d = new Date(today);
-//     d.setDate(today.getDate() - i);
-//     days.push({
-//       key: toISTDateKey(d),
-//       label: d.toLocaleDateString("en-US", {
-//         weekday: "short",
-//         timeZone: "Asia/Kolkata"
-//       })
-//     });
-//   }
-//   return days;
-// };
+const ROLE_OPTIONS = [
+  "Frontend Developer",
+  "Backend Developer",
+  "Full Stack Developer",
+  "UI/UX Designer",
+  "QA",
+  "Devops",
+  "Manager",
+  "Content Writer",
+];
 
 function Admindashboard() {
   const navigate = useNavigate();
 
-  const [overlay, setoverlay] = useState(false);
-  const [taskmodal, setTaskmodal] = useState(false);
-  const [projects, setprojects] = useState([]);
-  const [employees, setEmployees] = useState([]);
-  const [metrics, setMetrics] = useState([]);
-  const [redflags, setredflags] = useState([]);
+  const [overlay, setOverlay] = useState(false);
   const [dob, setDob] = useState("");
-   const [gender, setGender] = useState("");
-   const [firstName, setFirstName] = useState("");
-const [lastName, setLastName] = useState("");
-
-const fullName = `${firstName} ${lastName}`.trim();
-
-  const [data, setData] = useState([]);
+  const [gender, setGender] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [role, setRole] = useState("");
   const [activegraph, setActivegraph] = useState("daily");
-  const[email,setEmail]=useState("") 
-  const[password,setPassword]=useState("")
   const [currentPage, setCurrentPage] = useState(1);
-  const[loading,setLoading]=useState(false)
-  const [sortOrder, setSortOrder] = useState("desc");
-  const[user,setUser]=useState("")
-  const[role,setRole]=useState("")
-  const[tasks,setTasks]=useState([])
-  const[attendance,setAttendance]=useState([])
-  const[reports,setReports]=useState([])
-  const itemsPerPage = 5;
-  
-useEffect(() => {
-  const fetchData = async () => {
-    try {
-      const [
-        employeesRes,
-        userRes,
-        taskRes,
-        attRes,
-        repRes,
-        projectsRes,
-        metricsRes,
-        redflagsRes,
-    ] = await Promise.all([
-        axios.get(`${API_URL}admin/getalluser`, {
-          withCredentials: true,
-        }),
-        axios.get(`${API_URL}admin/getuser`, {
-          withCredentials: true,
-        }),
-        axios.get(`${API_URL}admin/getalltask`, {
-          withCredentials: true,
-        }),
-        axios.get(`${API_URL}admin/getattendance`, {
-          withCredentials: true,
-        }),
-        axios.get(`${API_URL}admin/getreports`, {
-          withCredentials: true,
-        }),
-        axios.get(`${API_URL}admin/getallproject`),
-        axios.get(`${API_URL}admin/getmetrics`),
-        axios.get(`${API_URL}admin/getredflags`),
-      ]);
+  const [saving, setSaving] = useState(false);
 
-      setEmployees(employeesRes.data.message || []);
-      setUser(userRes.data.message || {});
-      setTasks(taskRes.data.message || {});
-      setAttendance(attRes.data.message || {});
-      setReports(repRes.data.message || {});
-      setprojects(projectsRes.data.message || []);
-      setMetrics(metricsRes.data.message || []);
-      setredflags(redflagsRes.data.message || []);
+  const { upsertResourceItem } = useAdminData();
+  const { data, isLoading, isRefreshing, refresh } = useAdminResources([
+    "employees",
+    "tasks",
+    "attendance",
+    "reports",
+    "projects",
+    "metrics",
+    "redflags",
+  ]);
 
-      console.log("User:", userRes.data.message);
-      console.log("Metrics:", metricsRes.data.message);
-    } catch (error) {
-      console.error("Error fetching dashboard data:", error);
-    }
+  const employees = Array.isArray(data.employees) ? data.employees : [];
+  const tasks = Array.isArray(data.tasks) ? data.tasks : [];
+  const attendance = Array.isArray(data.attendance) ? data.attendance : [];
+  const reports = Array.isArray(data.reports) ? data.reports : [];
+  const projects = Array.isArray(data.projects) ? data.projects : [];
+  const metrics = Array.isArray(data.metrics) ? data.metrics : [];
+  const redflags = Array.isArray(data.redflags) ? data.redflags : [];
+
+  const fullName = `${firstName} ${lastName}`.trim();
+
+  const completedTasksCount = useMemo(
+    () => tasks.filter((t) => t.status === "Completed").length,
+    [tasks]
+  );
+
+  const resetAddForm = () => {
+    setFirstName("");
+    setLastName("");
+    setEmail("");
+    setPassword("");
+    setRole("");
+    setDob("");
+    setGender("");
   };
 
-  fetchData();
-}, []);
-
-        const handletasks = () =>{ 
-          const au = tasks?.filter((t)=>t.status === "Completed") 
-          return au?.length
-         }
-
-         const handleaddu = async () => {
-  try {
-    console.log({
-      name: fullName,
-      email: email,
-      password: password,
-      gender,
-      dob: dob,
-    });
-
-    setLoading(true);
-
-    const response = await axios.post(
-      `${API_URL}admin/addemployee`,
-      {
-        name: fullName,
-        email: email,
-        password: password,
-        dob,
-        gender,
-
-      },
-      { withCredentials: true }
-    );
-
-    console.log(response);
-    toast.success("Employees Added Successfully");
-    setoverlay(false);
-    window.location.reload();
-
-  } catch (error) {
-    console.log("Sometthing went wrong", error.message);
-    toast.error("Something Went Wrong");
-
-  } finally {
-    setLoading(false);
-  }
-};
-
-//project section logic
-
-const projectStats = useMemo(() => {
-  const today = new Date();
-
-  let pending = 0;
-  let inProgress = 0;
-  let overdue = 0;
-  let completed = 0;
-
-  projects.forEach((project) => {
-    // Completed has highest priority
-    if (project?.progress?.status === "completed") {
-      completed++;
+  const handleAddEmployee = async (e) => {
+    e?.preventDefault?.();
+    if (!firstName.trim() || !email.trim() || !password || !role) {
+      notifyError("First name, role, email, and password are required");
       return;
     }
 
-    const startDate = new Date(project?.timeline?.startDate);
-    const endDate = new Date(project?.timeline?.endDate);
-
-    if (today < startDate) {
-      pending++;
-    } else if (today >= startDate && today <= endDate) {
-      inProgress++;
-    } else if (today > endDate) {
-      overdue++;
+    try {
+      setSaving(true);
+      const response = await apiClient.post("admin/addemployee", {
+        name: fullName,
+        email: email.trim(),
+        password,
+        role,
+        dob,
+        gender,
+      });
+      const created = extractResponsePayload(response, "message");
+      if (created && created._id) {
+        upsertResourceItem("employees", created, { prepend: true });
+      }
+      notifySuccess("Employee created and onboarding email queued");
+      resetAddForm();
+      setOverlay(false);
+    } catch (error) {
+      notifyError(error, "Could not add employee");
+    } finally {
+      setSaving(false);
     }
-  });
-
-  return {
-    pending,
-    inProgress,
-    overdue,
-    completed,
   };
-}, [projects]);
 
-//red flags of previous day
-const yesterdayRedFlags = useMemo(() => {
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-
-  const yesterdayString = yesterday.toLocaleDateString("en-CA"); // YYYY-MM-DD
-
-  return redflags.filter((flag) => {
-    const flagDateString = new Date(flag.createdAt || flag.date).toLocaleDateString("en-CA");
-
-    return flagDateString === yesterdayString;
-  });
-}, [redflags]);
-
-//attendance time
-
-const workinghours = useMemo(()=>{
-  const nowIST = new Date().toLocaleDateString("en-IN", {
-  timeZone: "Asia/Kolkata",
-});
-
-  const workinghour = attendance.filter((a)=>new Date(a?.date).toLocaleDateString("en-IN", {
-  timeZone: "Asia/Kolkata",
-}) === nowIST)
-  return workinghour
-},[attendance])
-
-//report submitted today
-
-const todayreports = useMemo(()=>{
-   const nowIST = new Date().toLocaleDateString("en-IN", {
-  timeZone: "Asia/Kolkata",
-});
-
- const todayreport = reports.filter((a)=>new Date(a?.date).toLocaleDateString("en-IN", {
-  timeZone: "Asia/Kolkata",
-}) === nowIST).length
-
-const total = employees.filter((e)=>e?.designation?.name !=="Administrator").length
-const percent = (todayreport/total)*100
-const missing = total-todayreport
-
-return{
-  todayreport,
-  percent,
-  missing
-}
-})
-
-const levels = [
-  "veryLow",
-  "low1",
-  "moderate",
-  "high1",
-  "exceptional",
-];
-
-// const heatmap = [
-//   [1,3,0,2,0,3,3,2,1,1,2,0,3,4,3,4,2,1,0,3,1,4,3],
-//   [2,3,4,1,2,0,3,4,2,2,2,1,0,0,3,2,2,2,1,2,0,4,3],
-//   [4,0,0,1,3,0,0,4,4,3,2,1,0,0,2,0,4,0,3,4,1,0,4],
-//   [0,2,1,2,0,3,0,4,4,4,2,4,3,2,4,2,0,3,4,1,4,0,3],
-//   [1,0,4,4,3,0,0,4,3,2,1,0,3,2,0,4,2,4,1,2,3,2,3],
-//   [2,4,4,3,0,3,2,2,3,1,4,4,3,3,2,4,1,1,0,4,4,1,2],
-//   [3,0,3,2,1,1,0,2,1,0,2,3,3,2,4,2,3,2,3,2,4,0,3],
-// ];
-
-
-
-
-const cards = [
-  {
-    title: "Completed",
-    count: projectStats?.completed,
-  },
-  {
-    title: "In Progress",
-    count: projectStats?.inProgress,
-  },
-  {
-    title: "Overdue",
-    count: projectStats?.overdue,
-  },
-  {
-    title: "Pending",
-    count: projectStats?.pending,
-  },
-];
-  const perPage = 6;
-
-const totalPages = Math.ceil(employees.length / perPage);
-
-  const paginatedEmployees = employees.slice(
-    (currentPage - 1) * perPage,
-    currentPage * perPage
-  );
-
-
-  //company report section 
-
- const chartData = useMemo(() => {
-  if (!reports?.length) return [];
-
-  // Sort reports oldest -> newest
-  const sorted = [...reports].sort(
-    (a, b) => new Date(a.date) - new Date(b.date)
-  );
-
-  // ================= DAILY =================
-
-  if (activegraph === "daily") {
+  const projectStats = useMemo(() => {
     const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    let pending = 0;
+    let inProgress = 0;
+    let overdue = 0;
+    let completed = 0;
 
-    const dailyMap = {};
+    projects.forEach((project) => {
+      const status = String(project?.progress?.status || "").toLowerCase();
+      if (status === "completed") {
+        completed++;
+        return;
+      }
+      const startDate = new Date(project?.timeline?.startDate);
+      const endDate = new Date(project?.timeline?.endDate);
 
-    // Last 7 days
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(today);
-      d.setDate(today.getDate() - i);
-
-      const key = d.toISOString().slice(0, 10);
-
-      dailyMap[key] = {
-        name: d.toLocaleDateString("en-US", {
-          weekday: "short",
-        }),
-        value: 0,
-      };
-    }
-
-    sorted.forEach((report) => {
-      const key = new Date(report.date)
-        .toISOString()
-        .slice(0, 10);
-
-      if (dailyMap[key]) {
-        dailyMap[key].value++;
+      if (!Number.isNaN(startDate.getTime()) && today < startDate) {
+        pending++;
+      } else if (!Number.isNaN(endDate.getTime()) && today > endDate) {
+        overdue++;
+      } else {
+        inProgress++;
       }
     });
 
-    return Object.values(dailyMap);
-  }
+    return { pending, inProgress, overdue, completed };
+  }, [projects]);
 
-  // ================= WEEKLY =================
+  const recentRedFlags = useMemo(() => {
+    const todayKey = new Date().toLocaleDateString("en-CA");
+    const yest = new Date();
+    yest.setDate(yest.getDate() - 1);
+    const yesterdayKey = yest.toLocaleDateString("en-CA");
 
-  if (activegraph === "weekly") {
-    const weekly = {};
+    const recent = redflags.filter((flag) => {
+      const d = flag?.createdAt || flag?.date;
+      if (!d) return false;
+      const key = new Date(d).toLocaleDateString("en-CA");
+      return key === todayKey || key === yesterdayKey;
+    });
 
-    sorted.forEach((report) => {
-      const date = new Date(report.date);
+    const source = recent.length > 0 ? recent : [...redflags].slice(0, 8);
+    return source.slice(0, 8);
+  }, [redflags]);
 
-      const firstDay = new Date(date.getFullYear(), 0, 1);
+  const workingHoursToday = useMemo(() => {
+    const nowIST = new Date().toLocaleDateString("en-IN", {
+      timeZone: "Asia/Kolkata",
+    });
 
-      const week = Math.ceil(
-        (((date - firstDay) / 86400000) +
-          firstDay.getDay() +
-          1) /
-          7
-      );
+    return attendance
+      .filter(
+        (a) =>
+          a?.date &&
+          new Date(a.date).toLocaleDateString("en-IN", {
+            timeZone: "Asia/Kolkata",
+          }) === nowIST
+      )
+      .sort((a, b) => (b.timespent || 0) - (a.timespent || 0));
+  }, [attendance]);
 
-      const key = `${date.getFullYear()}-${week}`;
+  const todayReports = useMemo(() => {
+    const nowIST = new Date().toLocaleDateString("en-IN", {
+      timeZone: "Asia/Kolkata",
+    });
 
-      if (!weekly[key]) {
-        weekly[key] = {
-          name: `Week ${week}`,
+    const submitted = reports.filter(
+      (a) =>
+        a?.date &&
+        new Date(a.date).toLocaleDateString("en-IN", {
+          timeZone: "Asia/Kolkata",
+        }) === nowIST
+    ).length;
+
+    const totalEligible = employees.filter(
+      (e) => e?.designation?.name !== "Administrator"
+    ).length;
+
+    const percent = safePercent(submitted, totalEligible);
+    const missing = Math.max(0, totalEligible - submitted);
+
+    return { submitted, totalEligible, percent, missing };
+  }, [reports, employees]);
+
+  const cards = useMemo(
+    () => [
+      { title: "Completed", count: projectStats.completed },
+      { title: "In Progress", count: projectStats.inProgress },
+      { title: "Overdue", count: projectStats.overdue },
+      { title: "Pending", count: projectStats.pending },
+    ],
+    [projectStats]
+  );
+
+  const perPage = 6;
+  const totalPages = Math.max(1, Math.ceil(employees.length / perPage));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedEmployees = employees.slice(
+    (safePage - 1) * perPage,
+    safePage * perPage
+  );
+
+  const chartData = useMemo(() => {
+    if (!reports.length) return [];
+    const sorted = [...reports]
+      .filter((r) => r?.date)
+      .sort((a, b) => new Date(a.date) - new Date(b.date));
+
+    if (activegraph === "daily") {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const dailyMap = {};
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(today);
+        d.setDate(today.getDate() - i);
+        const key = d.toISOString().slice(0, 10);
+        dailyMap[key] = {
+          name: d.toLocaleDateString("en-US", { weekday: "short" }),
           value: 0,
         };
       }
-
-      weekly[key].value++;
-    });
-
-    return Object.values(weekly).slice(-8);
-  }
-
-  // ================= MONTHLY =================
-
-  const monthly = {};
-
-  sorted.forEach((report) => {
-    const date = new Date(report.date);
-
-    const key = `${date.getFullYear()}-${date.getMonth()}`;
-
-    if (!monthly[key]) {
-      monthly[key] = {
-        name: date.toLocaleDateString("en-US", {
-          month: "short",
-        }),
-        value: 0,
-      };
+      sorted.forEach((report) => {
+        const key = new Date(report.date).toISOString().slice(0, 10);
+        if (dailyMap[key]) dailyMap[key].value++;
+      });
+      return Object.values(dailyMap);
     }
 
-    monthly[key].value++;
-  });
-
-  return Object.values(monthly).slice(-12);
-
-}, [reports, activegraph]);
-//heatmap data
-
-const metricsMap = useMemo(() => {
-  const map = {};
-
-  metrics.forEach(metric => {
-    const key = new Date(metric.date).toISOString().slice(0, 10);
-
-    map[key] = metric;
-  });
-
-  return map;
-}, [metrics]);
-
-const heatmap = useMemo(() => {
-  const cells = [];
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const start = new Date(today);
-  start.setDate(start.getDate() - 364);
-
-  // GitHub starts on Sunday
-  start.setDate(start.getDate() - start.getDay());
-
-  // Find maximum values for normalization
-  const maxReports = Math.max(...metrics.map(m => m.reportsSubmitted), 1);
-  const maxTasks = Math.max(...metrics.map(m => m.tasksCompleted), 1);
-  const maxUsers = Math.max(...metrics.map(m => m.activeUsers), 1);
-
-  const current = new Date(start);
-
-  while (current <= today) {
-    const key = current.toISOString().slice(0, 10);
-
-    const metric = metricsMap[key];
-
-    let level = "veryLow";
-
-    if (metric) {
-      const reportScore = metric.reportsSubmitted / maxReports;
-      const taskScore = metric.tasksCompleted / maxTasks;
-      const userScore = metric.activeUsers / maxUsers;
-
-      // weighted performance score
-      const score =
-        reportScore * 0.4 +
-        taskScore * 0.4 +
-        userScore * 0.2;
-
-      if (score < 0.2)
-        level = "veryLow";
-      else if (score < 0.4)
-        level = "low1";
-      else if (score < 0.6)
-        level = "moderate";
-      else if (score < 0.8)
-        level = "high1";
-      else
-        level = "exceptional";
+    if (activegraph === "weekly") {
+      const weekly = {};
+      sorted.forEach((report) => {
+        const date = new Date(report.date);
+        const firstDay = new Date(date.getFullYear(), 0, 1);
+        const week = Math.ceil(
+          ((date - firstDay) / 86400000 + firstDay.getDay() + 1) / 7
+        );
+        const key = `${date.getFullYear()}-${week}`;
+        if (!weekly[key]) {
+          weekly[key] = { name: `W${week}`, value: 0 };
+        }
+        weekly[key].value++;
+      });
+      return Object.values(weekly).slice(-8);
     }
 
-    cells.push({
-      date: new Date(current),
-      metric,
-      level,
+    const monthly = {};
+    sorted.forEach((report) => {
+      const date = new Date(report.date);
+      const key = `${date.getFullYear()}-${date.getMonth()}`;
+      if (!monthly[key]) {
+        monthly[key] = {
+          name: date.toLocaleDateString("en-US", { month: "short" }),
+          value: 0,
+        };
+      }
+      monthly[key].value++;
     });
+    return Object.values(monthly).slice(-12);
+  }, [reports, activegraph]);
 
-    current.setDate(current.getDate() + 1);
-  }
+  const metricsMap = useMemo(() => {
+    const map = {};
+    metrics.forEach((metric) => {
+      if (!metric?.date) return;
+      const key = new Date(metric.date).toISOString().slice(0, 10);
+      map[key] = metric;
+    });
+    return map;
+  }, [metrics]);
 
-  return cells;
-}, [metrics, metricsMap]);
+  const heatmap = useMemo(() => {
+    const cells = [];
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const start = new Date(today);
+    start.setDate(start.getDate() - 364);
+    start.setDate(start.getDate() - start.getDay());
 
+    const maxReports = Math.max(...metrics.map((m) => m.reportsSubmitted || 0), 1);
+    const maxTasks = Math.max(...metrics.map((m) => m.tasksCompleted || 0), 1);
+    const maxUsers = Math.max(...metrics.map((m) => m.activeUsers || 0), 1);
 
+    const current = new Date(start);
+    while (current <= today) {
+      const key = current.toISOString().slice(0, 10);
+      const metric = metricsMap[key];
+      let level = "veryLow";
+      if (metric) {
+        const score =
+          ((metric.reportsSubmitted || 0) / maxReports) * 0.4 +
+          ((metric.tasksCompleted || 0) / maxTasks) * 0.4 +
+          ((metric.activeUsers || 0) / maxUsers) * 0.2;
+        if (score < 0.2) level = "veryLow";
+        else if (score < 0.4) level = "low1";
+        else if (score < 0.6) level = "moderate";
+        else if (score < 0.8) level = "high1";
+        else level = "exceptional";
+      }
+      cells.push({ date: new Date(current), metric, level });
+      current.setDate(current.getDate() + 1);
+    }
+    return cells;
+  }, [metrics, metricsMap]);
 
+  const donutRadius = 56;
+  const donutCircumference = 2 * Math.PI * donutRadius;
+  const donutOffset =
+    donutCircumference - (todayReports.percent / 100) * donutCircumference;
 
-
-
-
-
-  
   return (
-   <>
     <div className={styles.mainContainer}>
       <div className={styles.topcontainer}>
         <div className={styles.topleft}>
-  <div className={styles.topleft1}>Dashboard</div>
-  <div className={styles.topleft2}>
-     Here's what's happening today.
-  </div>
-</div>
+          <div className={styles.topleft1}>Dashboard</div>
+          <div className={styles.topleft2}>Here&apos;s what&apos;s happening across Atlas today.</div>
+        </div>
         <div className={styles.topright}>
-          <div className={styles.topright1} onClick={()=>{setoverlay(true)}}>New Employee</div>
-        </div>
-      </div>
-      <div className={styles.cards}>
-        <div className={`${styles.card} ${styles.animateOnScroll}`}  data-animate style={{ "--delay": 0 }} onClick={()=>{navigate("/people/employees")}}>
-          <div className={styles.cardleft} >
-            <div className={styles.cardleft1}>Total Employees
-              <InfoTooltip text="Total number of registered employees in the organization" />
-            </div>
-            <div className={styles.cardleft2}>{employees?.length}</div>
-            {/* <div className={styles.cardleft3}>↑ 12% from last month</div> */}
-          </div>
-        </div>
-
-        <div className={`${styles.card1} ${styles.animateOnScroll}`}  data-animate style={{ "--delay": 0 }} onClick={() =>
-  navigate("/tasks")
-}
->
-          <div className={styles.cardleft}>
-            <div className={styles.cardleft1}>Total Tasks
-              <InfoTooltip text="Employees currently active and paid in the current cycle" />
-            </div>
-            <div className={styles.cardleft2}>{tasks?.length}</div>
-            {/* <div className={styles.cardleft3}></div> */}
-          </div>
-          {/* <div className={styles.cardright}>
-            <div className={styles.cardlogo2}><DollarSign /></div>
-          </div> */}
-        </div>
-        <div className={`${styles.card2} ${styles.animateOnScroll}`}  data-animate style={{ "--delay": 0 }} onClick={() =>
-  navigate("/tasks")
-}
->
-          <div className={styles.cardleft}>
-            <div className={styles.cardleft1}>Completed Tasks
-              <InfoTooltip text="Employees currently active but pending payment status" />
-            </div>
-            <div className={styles.cardleft2}>{handletasks()}</div>
-            {/* <div className={styles.cardleft3}></div> */}
-          </div>
-          {/* <div className={styles.cardright}>
-            <div className={styles.cardlogo3}> <GraduationCap /></div>
-          </div> */}
-        </div>
-        <div className={`${styles.card3} ${styles.animateOnScroll}`}  data-animate  style={{ "--delay": 0 }} onClick={()=>{navigate("/projects")}}>
-          <div className={styles.cardleft}>
-            <div className={styles.cardleft1}>Total Projects
-              <InfoTooltip text="Projects currently running with active tasks assigned" />
-            </div>
-            <div className={styles.cardleft2}>{projects?.length}</div>
-            {/* <div className={styles.cardleft3}></div> */}
-          </div>
-          {/* <div className={styles.cardright}>
-            <div className={styles.cardlogo1}><FolderKanban /></div>
-          </div> */}
-        </div>
-      </div>
-      <div className={styles.graphcontainer}>
-        <div className={`${styles.graphleft} ${styles.animateOnScroll}`}  data-animate style={{ "--delay": 0 }}>
-          <div className={styles.bothgraph}>
-          <div className={styles.graphleft1}>Company Report
-            <InfoTooltip text="Consolidated view of company-wide productivity and activity" />
-          </div>
-          <div className={styles.graphleft2}>
-            <div className={styles.graphtoggle}>
-              <div className={`${styles.leftweekly} ${activegraph === "daily" ? styles.active : ""}` } onClick={() => setActivegraph("daily")}>Daily</div>
-              <div className={`${styles.leftweekly} ${activegraph === "weekly" ? styles.active : ""}`} onClick={() => setActivegraph("weekly")}>Weekly</div>
-              <div className={`${styles.leftweekly} ${activegraph === "monthly" ? styles.active : ""}`} onClick={() => setActivegraph("monthly")}>Monthly</div>
-            </div>
-          </div>
-          </div>
-          <div className={styles.graphleft3}>
-            <div className={styles.gandmekeeda}>
-              <ResponsiveContainer>
-                <AreaChart data={chartData}>
-
-                  {/* Gradient Fill */}
-                  <defs>
-                    <linearGradient id="colorValue" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="20%" stopColor="#2035FF" stopOpacity={1} />
-                      <stop offset="100%" stopColor="#6D78FF33" stopOpacity={9} />
-                    </linearGradient>
-                  </defs>
-
-                  {/* Light dotted grid */}
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#6D78FF33" />
-
-                  {/* Bottom labels */}
-                  <XAxis
-                    dataKey="name"
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fill: "#6D78FF33" }}
-                  />
-
-                  <Tooltip
-                                  contentStyle={{
-                                    background: "#17181d",
-                                    border: "1px solid #2f3138",
-                                    color: "#fff",
-                                    borderRadius: 10,
-                                  }}
-                                />
-
-                  {/* Smooth Purple Area */}
-                  <Area
-                    type="monotone"
-                    dataKey="value"
-                    stroke="#2035FF"
-                    // strokeWidth={3}
-                    fill="url(#colorValue)"
-                  />
-
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-        </div>
-        <div className={`${styles.graphright} ${styles.animateOnScroll}`}  data-animate  style={{ "--delay": 0 }}>
-          <div className={styles.graphrighttop}>Project Status Overview
-          <InfoTooltip text="Employees with missed reports, prolonged inactivity, or overdue tasks" /></div>
-          <div className={styles.newproject}>
-            <h1>{projects.length}</h1>
-            <h2>Projects Active</h2>
-            <div className={styles.container}>
-      {cards.map((card, index) => (
-        <div className={styles.cardpr} key={index}>
-          <span className={styles.text}>
-            {card.title} - {card.count}
-          </span>
-        </div>
-      ))}
-    </div>
-
-          </div>
-        </div>
-      </div>
-
-
-      {/* Red flag row */}
-
-      <div className={styles.dashboardRow}>
-  <div className={styles.cardred}>
-    <div className={styles.cardHeader}>Users Active</div>
-
-    <div className={styles.usersList}>
-      {workinghours?.map((user, i) => {
-        const emp = employees.find((e)=>e._id === user.user)
-        return(
-          <div key={i} className={styles.userItem}>
-          <span className={styles.userName}>{emp?.name}</span>
-          <span className={styles.userTime}>{user?.timespent} sec</span>
-        </div>
-        )
-        
-})}
-    </div>
-  </div>
-
-  <div className={styles.cardred}>
-    <div className={styles.cardHeader}>Redflags Panel</div>
-    
-    
-    <div className={styles.legend}>
-      
-      <div className={styles.legendItem}>
-        <span className={`${styles.dot} ${styles.highDot}`}></span>
-        High
-      </div>
-
-      <div className={styles.legendItem}>
-        <span className={`${styles.dot} ${styles.mediumDot}`}></span>
-        Medium
-      </div>
-
-      <div className={styles.legendItem}>
-        <span className={`${styles.dot} ${styles.lowDot}`}></span>
-        Low
-      </div>
-    </div>
-
-    <div className={styles.redflagList}>
-      {yesterdayRedFlags.map((flag, i) => {
-        const redemployee = employees.find((e)=>e._id === flag.userId)
-        if(!redemployee) return null
-        return(
-          <div
-          key={i}
-          className={`${styles.flagItem} ${
-            styles[flag.severity]
-          }`}
-        >
-          <div className={styles.flagInfo}>
-            <div className={styles.flagName}>{redemployee?.name}</div>
-            <div className={styles.flagDate}>{new Date(flag?.date).toLocaleString("en-IN", {
-  timeZone: "Asia/Kolkata",
-})}</div>
-          </div>
-
-          <div className={styles.flagStatus}>
-            {flag.reason}
-          </div>
-        </div>
-        )
-        
-})}
-    </div>
-  </div>
-</div>
-
-{/* heatmap and dounut */}
-
- <div className={styles.wrapper}>
-      {/* LEFT */}
-
-      <div className={styles.heatmapCard}>
-        <div className={styles.header}>
-          Performance Heatmap
-        </div>
-
-        <div className={styles.body}>
-          <div className={styles.legend}>
-            <div className={styles.legendItem}>
-              <span className={`${styles.box} ${styles.veryLow}`}></span>
-              Very Low
-            </div>
-
-            <div className={styles.legendItem}>
-              <span className={`${styles.box} ${styles.low1}`}></span>
-              Low
-            </div>
-
-            <div className={styles.legendItem}>
-              <span className={`${styles.box} ${styles.moderate}`}></span>
-              Moderate
-            </div>
-
-            <div className={styles.legendItem}>
-              <span className={`${styles.box} ${styles.high1}`}></span>
-              High
-            </div>
-
-            <div className={styles.legendItem}>
-              <span className={`${styles.box} ${styles.exceptional}`}></span>
-              Exceptional
-            </div>
-          </div>
-
-         <div className={styles.grid}>
-  {heatmap.map((cell, index) => (
-    <div
-      key={index}
-      className={`${styles.cell} ${styles[cell.level]}`}
-      title={
-        cell.metric
-          ? `${cell.date.toDateString()}
-Reports : ${cell.metric.reportsSubmitted}
-Tasks : ${cell.metric.tasksCompleted}
-Users : ${cell.metric.activeUsers}`
-          : `${cell.date.toDateString()}
-No activity`
-      }
-    />
-  ))}
-</div>
-        </div>
-      </div>
-
-      {/* RIGHT */}
-
-      <div className={styles.reportCard}>
-        <div className={styles.header}>
-          Daily Report Submissions
-        </div>
-
-        <div className={styles.reportBody}>
-          <div className={styles.chart}>
-            <div className={styles.chartInner}>
-              {todayreports?.percent.toFixed(1)}%
-            </div>
-          </div>
-
-          <div className={styles.stats}>
-            <div className={styles.stat}>
-              <span className={`${styles.dot} ${styles.red}`}></span>
-              Expected : {employees.filter((e)=>e?.designation?.name !=="Administrator")?.length}
-            </div>
-
-            <div className={styles.stat}>
-              <span className={`${styles.dot} ${styles.green}`}></span>
-              Submitted : {todayreports?.todayreport}
-            </div>
-
-            <div className={styles.stat}>
-              <span className={`${styles.dot} ${styles.orange}`}></span>
-              Missing : {todayreports?.missing}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-  {/* table employes */}
-  <div className={styles.wrapper2}>
-      <div className={styles.header}>
-        Recent Employees
-      </div>
-      <div className={styles.desktopview}>
-         <table className={styles.table}>
-        <thead>
-          <tr>
-            <th>Employee</th>
-            <th>Role</th>
-            <th>Manager</th>
-            <th>Projects</th>
-            <th>Issues</th>
-            <th>Status</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-
-        <tbody>
-          {paginatedEmployees.map((employee, index) =>{
-            const manager = employees.find((e)=>e?._id === employee?.managerAssigned)
-            const project = projects.filter((p) =>p?.team?.assignedMembers?.some((member) => member.userId === employee._id));
-            return (
-               <tr key={index}>
-              <td>
-                <div className={styles.employee}>
-                  <div className={styles.avatar}>
-  {employee.name
-    ?.split(" ")
-    .map((word) => word.charAt(0).toUpperCase())
-    .join("")}
-</div>
-
-                  <span>{employee.name}</span>
-                </div>
-              </td>
-
-              <td className={styles.role}>
-                {employee.role || "NA"}
-              </td>
-
-              <td>{manager?.name || "NA"}</td>
-
-              <td className={styles.center}>
-                {project?.length}
-              </td>
-
-              <td
-                className={`${styles.center} ${
-                  employee.issues >= 4
-                    ? styles.red1
-                    : ""
-                }`}
-              >
-                {employee?.ticketsraised?.length}
-              </td>
-
-              <td>
-                <span
-                  className={`${styles.badge} ${
-                    styles[
-                      employee?.onboarding?.status.toLowerCase()
-                    ]
-                  }`}
-                >
-                  {employee?.onboarding?.status}
-                </span>
-              </td>
-
-              <td className={styles.actions}>
-                <MoreVertical size={18} />
-              </td>
-            </tr>
-            )
-          })}
-        </tbody>
-      </table>
-      </div>
-      <div className={styles.mobileView}>
-        {paginatedEmployees.map((emp) => {
-          const initials = emp.name
-            .split(" ")
-            .map((n) => n[0])
-            .join("");
-      
-          const manager1 = employees.find(
-            (e) => e._id === emp.managerAssigned
-          );
-          const project1 = projects.filter((p) =>
-            p?.team?.assignedMembers?.some(
-              (member) => member.userId === emp._id
-            )
-          );
-      
-          return (
-            <div className={styles.employeeCard} key={emp._id}>
-              {/* Top */}
-      
-              <div className={styles.cardTop}>
-                <div className={styles.avatar}>
-                  {initials}
-                </div>
-      
-                <div className={styles.cardUser}>
-                  <h3>{emp.name}</h3>
-                  <p>{emp.email}</p>
-                </div>
-              </div>
-      
-              <div className={styles.cardDivider}></div>
-      
-              {/* Details */}
-      
-              <div className={styles.cardGrid}>
-                <div>
-                  <span className={styles.cardLabel}>Role</span>
-                  <h4>{emp.role || "NA"}</h4>
-                </div>
-      
-                <div>
-                  <span className={styles.cardLabel}>Manager</span>
-                  <h4>{manager1?.name || "NA"}</h4>
-                </div>
-      
-                <div>
-                  <span className={styles.cardLabel}>Projects</span>
-                  <h4>{project1.length}</h4>
-                </div>
-      
-                <div>
-                  <span
-                    className={`${styles.mobileStatus} ${
-                      emp?.onboarding?.status === "Completed"
-                        ? styles.active
-                        : styles.inactive
-                    }`}
-                  >
-                    {emp?.onboarding?.status || "NA"}
-                  </span>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      
-
-        <div className={styles.pagination}>
-  <span>
-    Showing {(currentPage - 1) * perPage + 1}–
-    {Math.min(currentPage * perPage, employees.length)} of{" "}
-    {employees.length}
-  </span>
-
-  <div className={styles.pagebtns1}>
-    {/* Previous */}
-    <button
-      className={styles.arrowBtn}
-      disabled={currentPage === 1}
-      onClick={() => setCurrentPage((p) => p - 1)}
-    >
-      <ChevronLeft size={18} />
-    </button>
-
-    {/* First 3 Pages */}
-    {Array.from(
-      { length: Math.min(3, totalPages) },
-      (_, i) => i + 1
-    ).map((page) => (
-      <button
-        key={page}
-        className={`${styles.pageNumber1} ${
-          currentPage === page ? styles.activepage : ""
-        }`}
-        onClick={() => setCurrentPage(page)}
-      >
-        {page}
-      </button>
-    ))}
-
-    {/* Ellipsis */}
-    {totalPages > 4 && (
-      <>
-        <span className={styles.dots}>.....</span>
-
-        <button
-          className={`${styles.pageNumber} ${
-            currentPage === totalPages
-              ? styles.activepage
-              : ""
-          }`}
-          onClick={() => setCurrentPage(totalPages)}
-        >
-          {totalPages}
-        </button>
-      </>
-    )}
-
-    {/* Next */}
-    <button
-      className={styles.arrowBtn}
-      disabled={currentPage === totalPages}
-      onClick={() => setCurrentPage((p) => p + 1)}
-    >
-      <ChevronRight size={18} />
-    </button>
-  </div>
-</div>
-    </div>
-
-    </div>
-{overlay && (
-  <div
-    className={styles.overlay}
-    onClick={() => setoverlay(false)}
-  >
-    <div
-      className={styles.modal}
-      onClick={(e) => e.stopPropagation()}
-    >
-      {/* Close */}
-
-      <button
-        className={styles.closeBtn}
-        onClick={() => setoverlay(false)}
-      >
-        <X size={28} strokeWidth={2} />
-      </button>
-
-      {/* Header */}
-
-      <div className={styles.header1}>
-        <h2>Employee Details</h2>
-
-        <p>
-          Fill the fields below to add new members
-        </p>
-      </div>
-
-      {/* First Last */}
-
-      <div className={styles.row}>
-        <div className={styles.field}>
-          <label>
-            FIRST NAME <span>*</span>
-          </label>
-
-          <input
-            type="text"
-            value={firstName}
-            onChange={(e) =>
-              setFirstName(e.target.value)
-            }
-          />
-        </div>
-
-        <div className={styles.field}>
-          <label>
-            LAST NAME <span>*</span>
-          </label>
-
-          <input
-            type="text"
-            value={lastName}
-            onChange={(e) =>
-              setLastName(e.target.value)
-            }
-          />
-        </div>
-      </div>
-
-      {/* Role */}
-
-      <div className={styles.fullField}>
-        <label>
-          ROLE <span>*</span>
-        </label>
-         <input
-            type="text"
-            value={role}
-            onChange={(e) =>
-              setRole(e.target.value)
-            }
-          />
-        
-      </div>
-
-      {/* Email */}
-
-      <div className={styles.fullField}>
-        <label>
-          EMAIL <span>*</span>
-        </label>
-
-        <input
-          type="email"
-          value={email}
-          onChange={(e) =>
-            setEmail(e.target.value)
-          }
-        />
-      </div>
-
-      {/* Password */}
-
-      <div className={styles.fullField}>
-        <label>
-          PASSWORD <span>*</span>
-        </label>
-
-        <input
-          type="password"
-          value={password}
-          onChange={(e) =>
-            setPassword(e.target.value)
-          }
-        />
-      </div>
-
-      {/* Bottom */}
-
-      <div className={styles.rowBottom}>
-        <div className={styles.field}>
-          <label>DATE OF BIRTH</label>
-
-          <div className={styles.dateWrapper}>
-            <input
-              type="date"
-              value={dob}
-              onChange={(e) =>
-                setDob(e.target.value)
-              }
-            />
-          </div>
-        </div>
-
-        <div className={styles.field}>
-          <label>GENDER</label>
-
-          <select
-            value={gender}
-            onChange={(e) =>
-              setGender(e.target.value)
-            }
+          <button
+            type="button"
+            className={styles.refreshBtn}
+            onClick={refresh}
+            disabled={isRefreshing}
+            title="Sync latest workspace data"
           >
-            <option value="">
-              Select
-            </option>
-
-            <option>Male</option>
-
-            <option>Female</option>
-
-            <option>Other</option>
-          </select>
+            <RefreshCw size={15} className={isRefreshing ? styles.spin : ""} />
+            <span>{isRefreshing ? "Syncing" : "Refresh"}</span>
+          </button>
+          <button
+            type="button"
+            className={styles.topright1}
+            onClick={() => setOverlay(true)}
+          >
+            <Plus size={16} /> New Employee
+          </button>
         </div>
       </div>
 
-      {/* Footer */}
+      {isLoading ? (
+        <div className={styles.skeletonStack}>
+          <KpiRowSkeleton count={4} />
+          <div className={styles.skeletonGrid}>
+            <ChartCardSkeleton height={250} />
+            <ChartCardSkeleton height={250} />
+          </div>
+          <TableSkeleton rows={5} cols={6} />
+        </div>
+      ) : (
+        <>
+          <div className={styles.cards}>
+            <div
+              className={styles.card}
+              onClick={() => navigate("/people/employees")}
+            >
+              <div className={styles.cardleft}>
+                <div className={styles.cardleft1}>
+                  Total Employees
+                  <InfoTooltip text="Active team members currently registered in the organization" />
+                </div>
+                <div className={styles.cardleft2}>{employees.length}</div>
+              </div>
+            </div>
 
-      <div className={styles.footer}>
-        <p>
-          <span>*</span> Required fields
-        </p>
+            <div className={styles.card1} onClick={() => navigate("/tasks")}>
+              <div className={styles.cardleft}>
+                <div className={styles.cardleft1}>
+                  Total Tasks
+                  <InfoTooltip text="Total tasks created across all projects and standalone assignments" />
+                </div>
+                <div className={styles.cardleft2}>{tasks.length}</div>
+              </div>
+            </div>
 
-        <button
-          className={styles.addBtn}
-          onClick={handleaddu}
+            <div className={styles.card2} onClick={() => navigate("/tasks")}>
+              <div className={styles.cardleft}>
+                <div className={styles.cardleft1}>
+                  Completed Tasks
+                  <InfoTooltip text="Tasks marked as Completed across all active sprints" />
+                </div>
+                <div className={styles.cardleft2}>{completedTasksCount}</div>
+              </div>
+            </div>
+
+            <div className={styles.card3} onClick={() => navigate("/projects")}>
+              <div className={styles.cardleft}>
+                <div className={styles.cardleft1}>
+                  Total Projects
+                  <InfoTooltip text="Total initiatives tracked across planning, active, and completed states" />
+                </div>
+                <div className={styles.cardleft2}>{projects.length}</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Graph + Project Status */}
+          <div className={styles.graphcontainer}>
+            <div className={styles.graphleft}>
+              <div className={styles.bothgraph}>
+                <div className={styles.graphleft1}>
+                  Company Report Activity
+                  <InfoTooltip text="Submitted daily reports over time grouped by day, week, or month" />
+                </div>
+                <div className={styles.graphleft2}>
+                  <div className={styles.graphtoggle}>
+                    {["daily", "weekly", "monthly"].map((period) => (
+                      <div
+                        key={period}
+                        className={`${styles.leftweekly} ${
+                          activegraph === period ? styles.active : ""
+                        }`}
+                        onClick={() => setActivegraph(period)}
+                      >
+                        {period.charAt(0).toUpperCase() + period.slice(1)}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className={styles.graphleft3}>
+                <div className={styles.gandmekeeda}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={chartData}>
+                      <defs>
+                        <linearGradient id="colorValue" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="10%" stopColor="#6D78FF" stopOpacity={0.75} />
+                          <stop offset="95%" stopColor="#2035FF" stopOpacity={0.05} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#6D78FF25" />
+                      <XAxis
+                        dataKey="name"
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fill: "#94a3b8", fontSize: 12 }}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          background: "#131620",
+                          border: "1px solid rgba(255,255,255,0.12)",
+                          color: "#fff",
+                          borderRadius: 10,
+                        }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="value"
+                        stroke="#6D78FF"
+                        strokeWidth={2.5}
+                        fill="url(#colorValue)"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
+
+            <div className={styles.graphright} onClick={() => navigate("/projects")}>
+              <div className={styles.graphrighttop}>
+                Project Status Overview
+                <InfoTooltip text="Breakdown of tracked projects by completion and deadline status" />
+              </div>
+              <div className={styles.newproject}>
+                <h1>{projects.length}</h1>
+                <h2>Projects Tracked</h2>
+                <div className={styles.container}>
+                  {cards.map((card, index) => (
+                    <div className={styles.cardpr} key={index}>
+                      <span className={styles.text}>
+                        {card.title} — {card.count}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Active Users + Redflags */}
+          <div className={styles.dashboardRow}>
+            <div className={styles.cardred}>
+              <div className={styles.cardHeaderRow}>
+                <div className={styles.cardHeader}>Users Active Today</div>
+                <button
+                  type="button"
+                  className={styles.inlineLink}
+                  onClick={() => navigate("/people/analytics")}
+                >
+                  Activity Feed
+                </button>
+              </div>
+
+              <div className={styles.usersList}>
+                {workingHoursToday.length === 0 ? (
+                  <p className={styles.emptyPanelText}>No attendance logs recorded today yet.</p>
+                ) : (
+                  workingHoursToday.map((att, i) => {
+                    const emp = employees.find((e) => String(e._id) === String(att.user));
+                    return (
+                      <div
+                        key={att._id || i}
+                        className={styles.userItem}
+                        onClick={() => emp?._id && navigate(`/employees/${emp._id}`)}
+                      >
+                        <span className={styles.userName}>{emp?.name || "Team Member"}</span>
+                        <span className={styles.userTime}>
+                          {formatHours((att?.timespent || 0) / 3600)}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            <div className={styles.cardred}>
+              <div className={styles.cardHeaderRow}>
+                <div className={styles.cardHeader}>Redflags Panel</div>
+                <button
+                  type="button"
+                  className={styles.inlineLink}
+                  onClick={() => navigate("/redreport")}
+                >
+                  View All
+                </button>
+              </div>
+
+              <div className={styles.legend}>
+                <div className={styles.legendItem}>
+                  <span className={`${styles.dot} ${styles.highDot}`} /> High
+                </div>
+                <div className={styles.legendItem}>
+                  <span className={`${styles.dot} ${styles.mediumDot}`} /> Medium
+                </div>
+                <div className={styles.legendItem}>
+                  <span className={`${styles.dot} ${styles.lowDot}`} /> Low
+                </div>
+              </div>
+
+              <div className={styles.redflagList}>
+                {recentRedFlags.length === 0 ? (
+                  <p className={styles.emptyPanelText}>No red flags flagged recently.</p>
+                ) : (
+                  recentRedFlags.map((flag, i) => {
+                    const redEmp = employees.find((e) => String(e._id) === String(flag.userId));
+                    return (
+                      <div
+                        key={flag._id || i}
+                        className={`${styles.flagItem} ${styles[flag.severity] || ""}`}
+                        onClick={() => navigate("/redreport")}
+                      >
+                        <div className={styles.flagInfo}>
+                          <div className={styles.flagName}>
+                            {redEmp?.name || "Employee"}
+                          </div>
+                          <div className={styles.flagDate}>
+                            {flag?.date
+                              ? new Date(flag.date).toLocaleDateString("en-IN", {
+                                  timeZone: "Asia/Kolkata",
+                                })
+                              : "—"}
+                          </div>
+                        </div>
+                        <div className={styles.flagStatus}>{flag.reason || flag.title || "Alert"}</div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Heatmap + Donut */}
+          <div className={styles.wrapper}>
+            <div className={styles.heatmapCard}>
+              <div className={styles.cardHeaderRow}>
+                <div className={styles.header}>Performance Heatmap</div>
+                <button
+                  type="button"
+                  className={styles.inlineLink}
+                  onClick={() => navigate("/heatmap")}
+                >
+                  Full Heatmap
+                </button>
+              </div>
+
+              <div className={styles.body}>
+                <div className={styles.legend}>
+                  <div className={styles.legendItem}>
+                    <span className={`${styles.box} ${styles.veryLow}`} /> Very Low
+                  </div>
+                  <div className={styles.legendItem}>
+                    <span className={`${styles.box} ${styles.low1}`} /> Low
+                  </div>
+                  <div className={styles.legendItem}>
+                    <span className={`${styles.box} ${styles.moderate}`} /> Moderate
+                  </div>
+                  <div className={styles.legendItem}>
+                    <span className={`${styles.box} ${styles.high1}`} /> High
+                  </div>
+                  <div className={styles.legendItem}>
+                    <span className={`${styles.box} ${styles.exceptional}`} /> Exceptional
+                  </div>
+                </div>
+
+                <div className={styles.heatmapScroll}>
+                  <div className={styles.grid}>
+                    {heatmap.map((cell, index) => (
+                      <div
+                        key={index}
+                        className={`${styles.cell} ${styles[cell.level]}`}
+                        title={
+                          cell.metric
+                            ? `${cell.date.toDateString()}\nReports: ${cell.metric.reportsSubmitted || 0}\nTasks: ${cell.metric.tasksCompleted || 0}\nUsers: ${cell.metric.activeUsers || 0}`
+                            : `${cell.date.toDateString()}\nNo activity`
+                        }
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div
+              className={styles.reportCard}
+              onClick={() => navigate("/daily-report-submission")}
+            >
+              <div className={styles.header}>Daily Report Submissions</div>
+              <div className={styles.reportBody}>
+                <div className={styles.svgDonutWrap}>
+                  <svg className={styles.svgDonut} viewBox="0 0 140 140">
+                    <circle
+                      cx="70"
+                      cy="70"
+                      r={donutRadius}
+                      stroke="rgba(255,255,255,0.08)"
+                      strokeWidth="12"
+                      fill="none"
+                    />
+                    <circle
+                      cx="70"
+                      cy="70"
+                      r={donutRadius}
+                      stroke="#10b981"
+                      strokeWidth="12"
+                      fill="none"
+                      strokeDasharray={donutCircumference}
+                      strokeDashoffset={donutOffset}
+                      strokeLinecap="round"
+                      transform="rotate(-90 70 70)"
+                    />
+                  </svg>
+                  <div className={styles.svgDonutLabel}>{todayReports.percent}%</div>
+                </div>
+
+                <div className={styles.stats}>
+                  <div className={styles.stat}>
+                    <span className={`${styles.dot} ${styles.red}`} />
+                    Expected: {todayReports.totalEligible}
+                  </div>
+                  <div className={styles.stat}>
+                    <span className={`${styles.dot} ${styles.green}`} />
+                    Submitted: {todayReports.submitted}
+                  </div>
+                  <div className={styles.stat}>
+                    <span className={`${styles.dot} ${styles.orange}`} />
+                    Missing: {todayReports.missing}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Recent Employees Table + Mobile Cards */}
+          <div className={styles.wrapper2}>
+            <div className={styles.cardHeaderRow} style={{ marginBottom: 14 }}>
+              <div className={styles.header}>Recent Employees</div>
+              <button
+                type="button"
+                className={styles.inlineLink}
+                onClick={() => navigate("/people/employees")}
+              >
+                Manage All ({employees.length})
+              </button>
+            </div>
+
+            <div className={styles.desktopview}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>Employee</th>
+                    <th>Role</th>
+                    <th>Manager</th>
+                    <th>Projects</th>
+                    <th>Issues</th>
+                    <th>Onboarding</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paginatedEmployees.map((emp) => {
+                    const mgr = employees.find(
+                      (e) => String(e._id) === String(emp?.managerAssigned)
+                    );
+                    const empProjects = projects.filter((p) =>
+                      p?.team?.assignedMembers?.some(
+                        (member) => String(member.userId) === String(emp._id)
+                      )
+                    );
+                    const onboarded = emp?.onboarding?.status === "Completed";
+
+                    return (
+                      <tr
+                        key={emp._id}
+                        className={styles.clickableRow}
+                        onClick={() => navigate(`/employees/${emp._id}`)}
+                      >
+                        <td>
+                          <div className={styles.employee}>
+                            <div className={styles.avatar}>{getInitials(emp.name)}</div>
+                            <div>
+                              <span>{emp.name}</span>
+                              <small className={styles.empEmailSmall}>
+                                {getUserEmail(emp)}
+                              </small>
+                            </div>
+                          </div>
+                        </td>
+                        <td className={styles.role}>{emp.role || emp?.designation?.name || "—"}</td>
+                        <td>{mgr?.name || "Unassigned"}</td>
+                        <td className={styles.center}>{empProjects.length}</td>
+                        <td className={styles.center}>
+                          {emp?.ticketsraised?.length || 0}
+                        </td>
+                        <td>
+                          <span
+                            className={`${styles.badge} ${
+                              onboarded ? styles.paid : styles.unpaid
+                            }`}
+                          >
+                            {emp?.onboarding?.status || "Incomplete"}
+                          </span>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className={styles.viewBtn}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/employees/${emp._id}`);
+                            }}
+                          >
+                            <Eye size={14} /> View
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className={styles.mobileview}>
+              {paginatedEmployees.map((emp) => {
+                const mgr = employees.find(
+                  (e) => String(e._id) === String(emp?.managerAssigned)
+                );
+                const empProjects = projects.filter((p) =>
+                  p?.team?.assignedMembers?.some(
+                    (member) => String(member.userId) === String(emp._id)
+                  )
+                );
+                return (
+                  <div
+                    key={emp._id}
+                    className={styles.mobileCard}
+                    onClick={() => navigate(`/employees/${emp._id}`)}
+                  >
+                    <div className={styles.cardTop}>
+                      <div className={styles.avatar}>{getInitials(emp.name)}</div>
+                      <div className={styles.cardUser}>
+                        <h3>{emp.name}</h3>
+                        <p>{getUserEmail(emp)}</p>
+                      </div>
+                    </div>
+                    <div className={styles.cardDivider} />
+                    <div className={styles.cardGrid}>
+                      <div>
+                        <span className={styles.cardLabel}>Role</span>
+                        <h4>{emp.role || emp?.designation?.name || "—"}</h4>
+                      </div>
+                      <div>
+                        <span className={styles.cardLabel}>Manager</span>
+                        <h4>{mgr?.name || "Unassigned"}</h4>
+                      </div>
+                      <div>
+                        <span className={styles.cardLabel}>Projects</span>
+                        <h4>{empProjects.length}</h4>
+                      </div>
+                      <div>
+                        <span
+                          className={`${styles.mobileStatus} ${
+                            emp?.onboarding?.status === "Completed"
+                              ? styles.active
+                              : styles.inactive
+                          }`}
+                        >
+                          {emp?.onboarding?.status || "Incomplete"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {employees.length > perPage && (
+              <div className={styles.pagination}>
+                <span>
+                  Showing {(safePage - 1) * perPage + 1}–
+                  {Math.min(safePage * perPage, employees.length)} of{" "}
+                  {employees.length}
+                </span>
+                <div className={styles.pagebtns1}>
+                  <button
+                    type="button"
+                    className={styles.arrowBtn}
+                    disabled={safePage === 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+                  {Array.from({ length: totalPages }, (_, i) => i + 1)
+                    .slice(
+                      Math.max(0, safePage - 2),
+                      Math.min(totalPages, safePage + 2)
+                    )
+                    .map((page) => (
+                      <button
+                        type="button"
+                        key={page}
+                        className={`${styles.pageNumber1} ${
+                          safePage === page ? styles.activepage : ""
+                        }`}
+                        onClick={() => setCurrentPage(page)}
+                      >
+                        {page}
+                      </button>
+                    ))}
+                  <button
+                    type="button"
+                    className={styles.arrowBtn}
+                    disabled={safePage === totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* ADD EMPLOYEE MODAL */}
+      {overlay && (
+        <div
+          className={styles.overlay}
+          onClick={() => !saving && setOverlay(false)}
+          role="dialog"
+          aria-modal="true"
         >
-          {loading
-            ? "Adding..."
-            : "Add Employee"}
-        </button>
-      </div>
+          <form
+            className={styles.modal1}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleAddEmployee}
+          >
+            <button
+              type="button"
+              className={styles.closeBtn}
+              onClick={() => !saving && setOverlay(false)}
+            >
+              <X size={22} />
+            </button>
+
+            <div className={styles.header1}>
+              <h2>Add Employee</h2>
+              <p>Create an account and send onboarding instructions</p>
+            </div>
+
+            <div className={styles.row}>
+              <div className={styles.field}>
+                <label>
+                  FIRST NAME <span>*</span>
+                </label>
+                <input
+                  type="text"
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                  required
+                />
+              </div>
+              <div className={styles.field}>
+                <label>LAST NAME</label>
+                <input
+                  type="text"
+                  value={lastName}
+                  onChange={(e) => setLastName(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className={styles.fullField}>
+              <label>
+                ROLE <span>*</span>
+              </label>
+              <select
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+                required
+              >
+                <option value="">Select Role</option>
+                {ROLE_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className={styles.fullField}>
+              <label>
+                EMAIL <span>*</span>
+              </label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className={styles.fullField}>
+              <label>
+                TEMPORARY PASSWORD <span>*</span>
+              </label>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className={styles.rowBottom}>
+              <div className={styles.field}>
+                <label>DATE OF BIRTH</label>
+                <input
+                  type="date"
+                  value={dob}
+                  onChange={(e) => setDob(e.target.value)}
+                />
+              </div>
+              <div className={styles.field}>
+                <label>GENDER</label>
+                <select
+                  value={gender}
+                  onChange={(e) => setGender(e.target.value)}
+                >
+                  <option value="">Select</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+            </div>
+
+            <div className={styles.footer}>
+              <p>
+                <span>*</span> Required fields
+              </p>
+              <button
+                type="submit"
+                className={styles.addBtn}
+                disabled={saving}
+              >
+                {saving ? "Adding Employee..." : "Add Employee"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
-  </div>
-)}
-
-
-
-
-
-    {taskmodal && <Createtaskmodal modal={taskmodal} setModal={setTaskmodal} projects={projects} users={employees}/>}
-
-    </>
-
   );
 }
 

@@ -1,7 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import styles from "../CSS/RedFlagsReport.module.css";
-import axios from "axios";
-import { API_URL } from "../../config";
 import {
   ResponsiveContainer,
   BarChart,
@@ -12,571 +10,413 @@ import {
   CartesianGrid,
   Legend,
 } from "recharts";
-
-import {  ChartNoAxesCombined, CircleCheckBig, Clock, TriangleAlert } from "lucide-react";
+import {
+  CheckCircle2,
+  CircleCheckBig,
+  Clock,
+  RefreshCw,
+  ShieldAlert,
+  TriangleAlert,
+} from "lucide-react";
 import { InfoTooltip } from "./InfoTooltip";
+import { ChartCardSkeleton, KpiRowSkeleton, TableSkeleton } from "./AdminSkeleton";
+import { useAdminData, useAdminResources } from "../context/AdminDataContext";
+import {
+  apiClient,
+  extractResponsePayload,
+  formatDateShort,
+  notifyError,
+  notifySuccess,
+  safePercent,
+} from "../utils/apiClient";
 
-const API = `${API_URL}admin`;
-const severityColors = {
-  High: "rgba(239,68,68,1)",
-  Medium: "rgba(255,179,51,1)",
-  Low: "rgba(59,130,246,1)",
-  Critical: "#9B1C1C",
-};
-const tableseverityColors = {
-  High: "rgba(255, 226, 226, 1)",
-  Medium: "rgba(254, 243, 198, 1)",
-  Low: "rgba(219, 234, 254, 1)",
-  Critical: "#FFD7D9",
-};
-const severitytext = {
-  High: "rgba(193, 0, 7, 1)",
-  Medium: "rgba(187, 77, 0, 1)",
-  Low: "rgba(20, 71, 230, 1)",
-  Critical: "#FF0000",
-};
-const border = {
-  High: "rgba(193, 0, 7, 1)",
-  Medium: "rgba(187, 77, 0, 1)",
-  Low: "rgba(20, 71, 230, 1)",
-  Critical: "#FF0000",
-};
-
-const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
-
-const CustomLegend = ({ payload }) => {
-  return (
-    <div
-      style={{
-        display: "flex",
-        gap: "16px",
-        justifyContent: "center",
-        marginBottom: "12px",
-        flexWrap: "wrap",
-      }}
-    >
-      {payload.map((entry, index) => (
-        <div
-          key={`item-${index}`}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "6px",
-            fontSize: "13px",
-            color: "#334155",
-            fontWeight: 500,
-          }}
-        >
-          <span
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: "50%",
-              backgroundColor: entry.color,
-              display: "inline-block",
-               boxShadow: `0 0 0 3px ${entry.color}22`,
-            }}
-          />
-          {entry.value}
-        </div>
-      ))}
-    </div>
-  );
-};
+const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "Medium");
 
 export default function RedFlagReports() {
-  const [projects, setProjects] = useState([]);
-  const [users, setUsers] = useState([]);
-
+  const [sourceTab, setSourceTab] = useState("all"); // all | risks | compliance
   const [severityFilter, setSeverityFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
-  const [preset, setPreset] = useState("Last 30 days");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-
+  const [resolvingId, setResolvingId] = useState("");
   const [page, setPage] = useState(1);
-  const perPage = 5;
+  const perPage = 8;
 
-  // LOAD DATA
-  useEffect(() => {
-    (async () => {
-      const [pr, us] = await Promise.all([
-        axios.get(`${API}/getallproject`),
-        axios.get(`${API}/getalluser`),
-      ]);
+  const { upsertResourceItem } = useAdminData();
+  const { data, isLoading, isRefreshing, refresh } = useAdminResources([
+    "projects",
+    "redflags",
+    "employees",
+  ]);
 
-      setProjects(pr.data.message || []);
-      setUsers(us.data.message || []);
-    })();
-  }, []);
+  const projects = Array.isArray(data.projects) ? data.projects : [];
+  const complianceFlags = Array.isArray(data.redflags) ? data.redflags : [];
+  const users = Array.isArray(data.employees) ? data.employees : [];
 
-  // PRESET DATE LOGIC
-  useEffect(() => {
-    const end = new Date();
-    end.setHours(23, 59, 59);
+  const userMap = useMemo(() => {
+    const m = {};
+    users.forEach((u) => {
+      m[String(u._id)] = u.name;
+    });
+    return m;
+  }, [users]);
 
-    const start = new Date();
-    if (preset === "Last 30 days") start.setDate(start.getDate() - 29);
-    if (preset === "Last 90 days") start.setDate(start.getDate() - 89);
-
-    start.setHours(0, 0, 0);
-
-    setFromDate(start.toISOString().slice(0, 10));
-    setToDate(end.toISOString().slice(0, 10));
-  }, [preset]);
-
-  // NORMALIZE RISKS
-  const risks = useMemo(() => {
-    const out = [];
+  const combinedItems = useMemo(() => {
+    const list = [];
 
     projects.forEach((p) => {
-      if (!Array.isArray(p.risks)) return;
-
-      p.risks.forEach((r) => {
-        out.push({
+      (p.risks || []).forEach((r) => {
+        list.push({
           id: r._id,
-          projectName: p.projectname,
-          severity: cap(r.severity),
-          type: r.category,
-          status: r.status,
-          raisedon: r.raisedon ? new Date(r.raisedon) : null,
-          resolvedon: r.resolvedon ? new Date(r.resolvedon) : null,
-          raisedby: r.raisedby,
+          source: "risks",
+          projectId: p._id,
+          title: r.title || r.category || "Project Risk",
+          context: p.projectname || "Project",
+          severity: cap(r.severity || "Medium"),
+          type: r.category || "General",
+          status: r.status || "Raised",
+          date: r.raisedon || p.updatedAt,
+          resolvedOn: r.resolvedon || null,
+          actor: userMap[String(r.raisedby)] || "Project Member",
         });
       });
     });
 
-    return out.sort((a, b) => b.raisedon - a.raisedon);
-  }, [projects]);
+    complianceFlags.forEach((rf) => {
+      list.push({
+        id: rf._id,
+        source: "compliance",
+        projectId: null,
+        title: rf.reason || rf.title || "Workforce Flag",
+        context: userMap[String(rf.userId?._id || rf.userId)] || "Employee",
+        severity: cap(rf.severity || "Medium"),
+        type: rf.type || "Compliance",
+        status: rf.resolved ? "Resolved" : "Raised",
+        date: rf.date || rf.createdAt,
+        resolvedOn: null,
+        actor: userMap[String(rf.userId?._id || rf.userId)] || "System Monitor",
+      });
+    });
 
-  
+    return list.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+  }, [projects, complianceFlags, userMap]);
 
+  const uniqueTypes = useMemo(
+    () => [...new Set(combinedItems.map((i) => i.type).filter(Boolean))],
+    [combinedItems]
+  );
 
-  // FILTERING
   const filtered = useMemo(() => {
-    let arr = [...risks];
+    return combinedItems.filter((x) => {
+      if (sourceTab !== "all" && x.source !== sourceTab) return false;
+      if (
+        severityFilter &&
+        x.severity.toLowerCase() !== severityFilter.toLowerCase()
+      ) {
+        return false;
+      }
+      if (typeFilter && x.type.toLowerCase() !== typeFilter.toLowerCase()) {
+        return false;
+      }
+      return true;
+    });
+  }, [combinedItems, sourceTab, severityFilter, typeFilter]);
 
-    if (fromDate) {
-      const f = new Date(fromDate);
-      arr = arr.filter((x) => x.raisedon >= f);
-    }
-    if (toDate) {
-      const t = new Date(toDate);
-      t.setHours(23, 59, 59);
-      arr = arr.filter((x) => x.raisedon <= t);
-    }
-
-    if (severityFilter)
-      arr = arr.filter(
-        (x) => x.severity.toLowerCase() === severityFilter.toLowerCase()
-      );
-
-    if (typeFilter)
-      arr = arr.filter(
-        (x) => x.type?.toLowerCase() === typeFilter.toLowerCase()
-      );
-
-    return arr;
-  }, [risks, severityFilter, typeFilter, fromDate, toDate]);
-
-  // SUMMARY
   const summary = useMemo(() => {
     const total = filtered.length;
+    const resolved = filtered.filter((f) => f.status === "Resolved").length;
+    const open = total - resolved;
+    const resolvedPercent = safePercent(resolved, total);
+    const openPercent = safePercent(open, total);
+    const criticalHigh = filtered.filter(
+      (f) => f.severity === "Critical" || f.severity === "High"
+    ).length;
 
-    const bySeverity = filtered.reduce((acc, f) => {
-      acc[f.severity] = (acc[f.severity] || 0) + 1;
-      return acc;
-    }, {});
-
-    const byStatus = filtered.reduce((acc, f) => {
-      acc[f.status] = (acc[f.status] || 0) + 1;
-      return acc;
-    }, {});
-
-    let totalHours = 0;
-    let resolvedCount = 0;
-
-    filtered.forEach((r) => {
-      if (r.resolvedon && r.raisedon) {
-        const diff = r.resolvedon - r.raisedon;
-        if (diff > 0) {
-          totalHours += diff / (1000 * 60 * 60);
-          resolvedCount++;
-        }
-      }
-    });
-
-    const avg = resolvedCount ? Math.round(totalHours / resolvedCount) : 0;
-    const resolvedPercent = (byStatus.Resolved / total)*100
-    const openPercent = (byStatus.Raised / total)*100
-
-    return { total, bySeverity, byStatus, avg ,resolvedPercent,openPercent };
+    return { total, resolved, open, resolvedPercent, openPercent, criticalHigh };
   }, [filtered]);
 
-  // CHART DATA
   const chartData = useMemo(() => {
     const map = {};
-
     filtered.forEach((r) => {
-      const key = r.raisedon?.toISOString().slice(0, 10);
-      if (!key) return;
-
-      if (!map[key])
-        map[key] = { date: key, High: 0, Medium: 0, Low: 0, Critical: 0 };
-
-      map[key][r.severity]++;
+      if (!r.date) return;
+      const key = new Date(r.date).toISOString().slice(0, 10);
+      if (!map[key]) {
+        map[key] = { date: key.slice(5), Critical: 0, High: 0, Medium: 0, Low: 0 };
+      }
+      const sev = map[key][r.severity] !== undefined ? r.severity : "Medium";
+      map[key][sev]++;
     });
-
-    return Object.values(map).sort((a, b) => a.date.localeCompare(b.date));
+    return Object.values(map).slice(-14);
   }, [filtered]);
 
-  // PAGINATION
-  const totalPages = Math.ceil(filtered.length / perPage);
-  const pageData = filtered.slice((page - 1) * perPage, page * perPage);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
+  const safePage = Math.min(page, totalPages);
+  const pageData = filtered.slice((safePage - 1) * perPage, safePage * perPage);
 
-  const userMap = useMemo(() => {
-    const m = {};
-    users.forEach((u) => (m[u._id] = u.name));
-    return m;
-  }, [users]);
+  const handleResolveProjectRisk = async (item) => {
+    if (!item.projectId || !item.id) return;
+    try {
+      setResolvingId(item.id);
+      const res = await apiClient.put("admin/resolveissue", {
+        projectId: item.projectId,
+        riskId: item.id,
+        status: "Resolved",
+      });
+      const updatedProj = extractResponsePayload(res, "message");
+      if (updatedProj && updatedProj._id) {
+        upsertResourceItem("projects", updatedProj);
+      }
+      notifySuccess(`Marked "${item.title}" as resolved`);
+    } catch (err) {
+      notifyError(err, "Failed to update risk");
+    } finally {
+      setResolvingId("");
+    }
+  };
 
   return (
     <div className={styles.page}>
-      {/* TITLE */}
-      <div className={styles.titlefilter}>
-      <h1 className={styles.title}>Red Flags Report
-        <InfoTooltip text="Summary of performance risks and escalation history"/>
-      </h1>
-      <p className={styles.subtitle}>
-        Track escalations, issues, and their resolution history
-      </p>
-
-      {/* FILTERS ROW */}
-      <div className={styles.filtersRow}>
-        <div className={styles.filterItem}>
-          <label>Type</label>
-          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
-            <option value="">All</option>
-            <option value="Frontend">Frontend</option>
-            <option value="Backend">Backend</option>
-            <option value="Database">Database</option>
-            <option value="DevOps">DevOps</option>
-          </select>
-        </div>
-
-        <div className={styles.filterItem}>
-          <label>Severity</label>
-          <select value={severityFilter} onChange={(e) => setSeverityFilter(e.target.value)}>
-            <option value="">All</option>
-            <option value="High">High</option>
-            <option value="Medium">Medium</option>
-            <option value="Low">Low</option>
-            <option value="Critical">Critical</option>
-          </select>
-        </div>
-
-        <div className={styles.filterItem1}>
-          <label>Date Range</label>
-          <div className={styles.bothfilter}>
-          <div className={styles.dateRow}>
-            <input
-              type="date"
-              value={fromDate}
-              onChange={(e) => {
-                setPreset("custom");
-                setFromDate(e.target.value);
-              }}
-            />
-            <input
-              type="date"
-              value={toDate}
-              onChange={(e) => {
-                setPreset("custom");
-                setToDate(e.target.value);
-              }}
-            />
+      <div className={styles.inner}>
+        <div className={styles.topHeader}>
+          <div>
+            <h1 className={styles.title}>
+              Red Flags &amp; Escalation Reports
+              <InfoTooltip text="Unified audit of project execution risks and automated workforce red flags" />
+            </h1>
+            <p className={styles.subtitle}>
+              Monitor compliance breaches, missed reports, and resolve open project blockers
+            </p>
           </div>
+
+          <button
+            type="button"
+            className={styles.refreshBtn}
+            onClick={refresh}
+            disabled={isRefreshing}
+          >
+            <RefreshCw size={15} className={isRefreshing ? styles.spin : ""} />
+            {isRefreshing ? "Syncing..." : "Refresh"}
+          </button>
+        </div>
+
+        {isLoading ? (
+          <div className={styles.stack}>
+            <KpiRowSkeleton count={4} />
+            <ChartCardSkeleton height={240} />
+            <TableSkeleton rows={5} cols={6} />
           </div>
-        </div>
-      </div>
-      </div>
-
-      {/* SUMMARY CARDS */}
-      {/* ESCALATION OVERVIEW */}
-      <div className={styles.bothdiv}>
-
-      
-<div className={styles.overviewContainer}>
-  <div className={styles.overviewHeader}>
-    <div className={styles.alertIcon}><TriangleAlert size={22} color="red"/></div>
-    <div>
-      <h3>Escalation Overview</h3>
-      <p>Total risks raised in selected period</p>
-    </div>
-  </div>
-
-  <div className={styles.overviewGrid}>
-
-    {/* TOTAL ESCALATIONS CARD */}
-    <div className={styles.totalCard}>
-      <h4>Total Escalations</h4>
-      <div className={styles.bigNumber}>{summary.total}</div>
-      <div className={styles.smallText}>vs. previous period (0)</div>
-    </div>
-
-    {/* BY SEVERITY */}
-    <div className={styles.severityCard}>
-      <h4>By Severity</h4>
-
-      <div className={styles.row}>
-        <div className={styles.both}>
-        <span className={styles.dotRed}></span> High</div>
-        <span className={styles.count}>{summary.bySeverity.High || 0}</span>
-      </div>
-      <div className={styles.row}>
-        <div className={styles.both}>
-        <span className={styles.dotOrange}></span> Medium</div>
-        <span className={styles.count}>{summary.bySeverity.Medium || 0}</span>
-      </div>
-      <div className={styles.row}>
-        <div className={styles.both}>
-        <span className={styles.dotBlue}></span> Low</div>
-        <span className={styles.count}>{summary.bySeverity.Low || 0}</span>
-      </div>
-    </div>
-
-    {/* BY STATUS CARD */}
-    <div className={styles.statusCard}>
-      <h4>By Status</h4>
-
-      <div className={styles.statusRow}>
-        <span>Open</span>
-        <span className={styles.count}>{summary.byStatus.Raised}</span>
-      </div>
-      <div className={styles.progressBar}>
-        <div className={styles.redFill} style={{ width: `${summary.openPercent}%` }}></div>
-      </div>
-
-      <div className={styles.statusRow}>
-        <span>Resolved</span>
-        <span className={styles.count}>{summary.byStatus.Resolved}</span>
-      </div>
-      <div className={styles.progressBar}>
-        <div className={styles.greenFill} style={{ width: `${summary.resolvedPercent}%` }}></div>
-      </div>
-    </div>
-
-    {/* AVG RESOLUTION TIME */}
-    <div className={styles.avgCard}>
-      <h4>Avg. Resolution Time</h4>
-      <div className={styles.bigNumber}>{summary.avg} <span className={styles.smallText}>Hours</span></div>
-    </div>
-
-  </div>
-</div>
-
-
-      {/* CHART */}
-      <div className={styles.chartCard1}>
-        <div className={styles.overviewHeader1}>
-    <div className={styles.alertIcon1}><ChartNoAxesCombined size={22} color="rgba(21, 93, 252, 1)"/></div>
-    <div>
-      <h3>Escalation Trend</h3>
-      <p style={{color:"white"}}>Escalations over time by severity level</p>
-    </div>
-  </div>
-
-        <ResponsiveContainer width="100%" height={270}>
-          <BarChart data={chartData} barSize={50} >
-            <CartesianGrid strokeDasharray="3 3" stroke="white" vertical={false} />
-            <XAxis dataKey="date" />
-            {/* <YAxis /> */}
-            <Legend
-  verticalAlign="top"
-  align="center"
-   wrapperStyle={{
-    position:"absolute",
-    bottom:250,
-    
-    // marginBottom: 55,
-    // paddingTop: 6
-  }}
-  content={<CustomLegend />}
-/>
-
-            <Tooltip />
-
-            <Bar dataKey="High" fill={severityColors.High} stackId="a" radius={[0, 0, 0, 0]} />
-            <Bar dataKey="Medium" fill={severityColors.Medium} stackId="a" radius={[0, 0, 0, 0]} />
-            <Bar dataKey="Low" fill={severityColors.Low} stackId="a" radius={[0, 0, 0, 0]} />
-            <Bar dataKey="Critical" fill={severityColors.Critical} stackId="a" radius={[0, 0, 0, 0]}/>
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
-      </div>
-
-      {/* TABLE */}
-     
-      <div className={styles.tableCard}>
-        <div className={styles.headerdiv}>
-        <h3 className={styles.tableHeader}>Escalation History Log</h3>
-        <p className={styles.tablesubHeader}>Complete record of all escalations and their resolution status</p>
-        </div>
-         <div className={styles.desktopview}>
-        <table className={styles.table1}>
-          <thead>
-            <tr>
-              <th>Date/Time</th>
-              <th>Project</th>
-              <th>Initiator</th>
-              <th>Severity</th>
-              <th>Type</th>
-              <th>Status</th>
-              <th>Resolution</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {pageData.length === 0 ? (
-              <tr>
-                <td colSpan="8" style={{ textAlign: "center", padding: 20 }}>
-                  No data found
-                </td>
-              </tr>
-            ) : (
-              pageData.map((r) => {
-                const res =
-                  r.resolvedon && r.raisedon
-                    ? Math.round((r.resolvedon - r.raisedon) / (1000 * 60 * 60)) +
-                      "h"
-                    : "—";
-
-                return (
-                  <tr key={r.id}>
-                    <td>{r.raisedon?.toLocaleString()}</td>
-                    <td>{r.projectName}</td>
-                    <td>{userMap[r.raisedby] || "Unknown"}</td>
-                    <td>
-                      <span
-                        className={styles.severityTag}
-                        style={{ background: tableseverityColors[r.severity] ,color:severitytext[r.severity],borderColor:border[r.severity] }}
-                      >
-                        {r.severity}
-                      </span>
-                    </td>
-                    <td>{r.type}</td>
-                    <td>
-                      {r.status === "Resolved" ?(
-                        <div className ={`${styles.status} ${styles.resolved}`}>
-                          <CircleCheckBig size={16}/>{r.status}
-                        </div>
-                      ):(
-                        <div className ={`${styles.status} ${styles.raised}`}>
-                          <Clock size={16}/>{r.status}
-                        </div>
-                      )}
-                    </td>
-                    <td>{res}</td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-        </div>
-
-        <div className={styles.mobileView}>
-          {pageData.map((r) => {
-           const res =
-                  r.resolvedon && r.raisedon
-                    ? Math.round((r.resolvedon - r.raisedon) / (1000 * 60 * 60)) +
-                      "h"
-                    : "—";
-            const initials = userMap[r.raisedby]
-      .split(" ")
-      .map((n) => n[0])
-      .join("");
-        
-            return (
-              <div className={styles.employeeCard} key={r._id}>
-                {/* Top */}
-        
-                <div className={styles.cardTop}>
-                  <div className={styles.avatar}>
-                    {initials}
-                  </div>
-        
-                  <div className={styles.cardUser}>
-                    <h3>{userMap[r.raisedby]}</h3>
-                    <p>{r.projectName} | {r.raisedon?.toLocaleString()}</p>
-                    
-                  </div>
+        ) : (
+          <>
+            <div className={styles.kpiRow}>
+              <div className={styles.kpiCard}>
+                <div className={styles.kpiTop}>
+                  <span>Total Flags</span>
+                  <ShieldAlert size={18} color="#818cf8" />
                 </div>
-        
-                <div className={styles.cardDivider}></div>
-        
-                {/* Details */}
-        
-                <div className={styles.cardGrid}>
-                  <div>
-                    <span className={styles.cardLabel}>Type</span>
-                    <h4 >{r?.type || "NA"}</h4>
-                  </div>
-        
-                  <div>
-                    <span className={styles.cardLabel}>Status</span>
-                    <span className={`${styles.badge} ${
-                                          styles[
-                                            r?.status
-                                          ]
-                                        }`}>{r.status|| "NA"}</span>
-                  </div>
-        
-                  <div>
-                    <span className={styles.cardLabel}>Resolution</span>
-                    <h4>{res}</h4>
-                  </div>
-        
-                  <div>
-                     <span className={styles.cardLabel}>Severity</span>
-                    <span
-                      className={`${styles.badge} ${
-                                          styles[
-                                            r?.severity
-                                          ]
-                                        }`}
+                <h2>{summary.total}</h2>
+              </div>
+
+              <div className={styles.kpiCard}>
+                <div className={styles.kpiTop}>
+                  <span>Open / Raised</span>
+                  <TriangleAlert size={18} color="#f87171" />
+                </div>
+                <h2>
+                  {summary.open} <small>({summary.openPercent}%)</small>
+                </h2>
+              </div>
+
+              <div className={styles.kpiCard}>
+                <div className={styles.kpiTop}>
+                  <span>Resolved</span>
+                  <CircleCheckBig size={18} color="#34d399" />
+                </div>
+                <h2>
+                  {summary.resolved} <small>({summary.resolvedPercent}%)</small>
+                </h2>
+              </div>
+
+              <div className={styles.kpiCard}>
+                <div className={styles.kpiTop}>
+                  <span>High / Critical</span>
+                  <Clock size={18} color="#fbbf24" />
+                </div>
+                <h2>{summary.criticalHigh}</h2>
+              </div>
+            </div>
+
+            <div className={styles.card}>
+              <div className={styles.controlsBar}>
+                <div className={styles.tabGroup}>
+                  {[
+                    { id: "all", label: `All (${combinedItems.length})` },
+                    { id: "risks", label: "Project Risks" },
+                    { id: "compliance", label: "Workforce Flags" },
+                  ].map((t) => (
+                    <button
+                      type="button"
+                      key={t.id}
+                      className={sourceTab === t.id ? styles.tabActive : ""}
+                      onClick={() => {
+                        setSourceTab(t.id);
+                        setPage(1);
+                      }}
                     >
-                      {r?.severity || "NA"}
-                    </span>
-                  </div>
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className={styles.selectRow}>
+                  <select
+                    value={severityFilter}
+                    onChange={(e) => {
+                      setSeverityFilter(e.target.value);
+                      setPage(1);
+                    }}
+                  >
+                    <option value="">All Severities</option>
+                    <option value="Critical">Critical</option>
+                    <option value="High">High</option>
+                    <option value="Medium">Medium</option>
+                    <option value="Low">Low</option>
+                  </select>
+
+                  <select
+                    value={typeFilter}
+                    onChange={(e) => {
+                      setTypeFilter(e.target.value);
+                      setPage(1);
+                    }}
+                  >
+                    <option value="">All Categories</option>
+                    {uniqueTypes.map((tp) => (
+                      <option key={tp} value={tp}>
+                        {tp}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
-            );
-          })}
-        </div>
 
-        {/* PAGINATION */}
-        <div className={styles.pagination}>
-          <button disabled={page === 1} onClick={() => setPage(1)}>
-            «
-          </button>
-          <button disabled={page === 1} onClick={() => setPage(page - 1)}>
-            Prev
-          </button>
+              {chartData.length > 0 && (
+                <div style={{ width: "100%", height: 240, marginBottom: 16 }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" vertical={false} />
+                      <XAxis dataKey="date" tick={{ fill: "#94a3b8", fontSize: 12 }} axisLine={false} tickLine={false} />
+                      <YAxis allowDecimals={false} tick={{ fill: "#94a3b8", fontSize: 11 }} axisLine={false} tickLine={false} />
+                      <Tooltip
+                        contentStyle={{
+                          background: "#131620",
+                          border: "1px solid rgba(255,255,255,0.12)",
+                          color: "#fff",
+                          borderRadius: 10,
+                        }}
+                      />
+                      <Legend />
+                      <Bar dataKey="Critical" stackId="a" fill="#DC2626" />
+                      <Bar dataKey="High" stackId="a" fill="#F97316" />
+                      <Bar dataKey="Medium" stackId="a" fill="#F59E0B" />
+                      <Bar dataKey="Low" stackId="a" fill="#3B82F6" />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
 
-          <span>
-            Page {page} / {totalPages}
-          </span>
+              {pageData.length === 0 ? (
+                <p className={styles.emptyMsg}>No flags or risks found in this filter scope.</p>
+              ) : (
+                <>
+                  <div className={styles.tableWrap}>
+                    <table className={styles.table}>
+                      <thead>
+                        <tr>
+                          <th>Title &amp; Scope</th>
+                          <th>Owner / Employee</th>
+                          <th>Category</th>
+                          <th>Severity</th>
+                          <th>Date</th>
+                          <th>Status</th>
+                          <th>Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pageData.map((row) => (
+                          <tr key={`${row.source}-${row.id}`}>
+                            <td>
+                              <strong>{row.title}</strong>
+                              <div className={styles.subContext}>{row.context}</div>
+                            </td>
+                            <td>{row.actor}</td>
+                            <td>{row.type}</td>
+                            <td>
+                              <span
+                                className={`${styles.sevPill} ${
+                                  styles[row.severity.toLowerCase()] || ""
+                                }`}
+                              >
+                                {row.severity}
+                              </span>
+                            </td>
+                            <td>{formatDateShort(row.date)}</td>
+                            <td>
+                              <span
+                                className={
+                                  row.status === "Resolved"
+                                    ? styles.resolvedPill
+                                    : styles.openPill
+                                }
+                              >
+                                {row.status}
+                              </span>
+                            </td>
+                            <td>
+                              {row.source === "risks" && row.status !== "Resolved" ? (
+                                <button
+                                  type="button"
+                                  className={styles.resolveBtn}
+                                  disabled={resolvingId === row.id}
+                                  onClick={() => handleResolveProjectRisk(row)}
+                                >
+                                  <CheckCircle2 size={14} />{" "}
+                                  {resolvingId === row.id ? "..." : "Resolve"}
+                                </button>
+                              ) : (
+                                <span className={styles.mutedDash}>—</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
 
-          <button disabled={page === totalPages} onClick={() => setPage(page + 1)}>
-            Next
-          </button>
-          <button disabled={page === totalPages} onClick={() => setPage(totalPages)}>
-            »
-          </button>
-        </div>
+                  {totalPages > 1 && (
+                    <div className={styles.pagination}>
+                      <button
+                        type="button"
+                        disabled={safePage === 1}
+                        onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      >
+                        Prev
+                      </button>
+                      <span>
+                        Page {safePage} of {totalPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safePage === totalPages}
+                        onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                      >
+                        Next
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </>
+        )}
       </div>
-      
     </div>
   );
 }

@@ -340,3 +340,44 @@
   font-weight: 600;
   letter-spacing: 0.3px;
 }
+
+/* ── 4K & Ultra-Wide Scaling ── */
+@media (min-width: 1920px) {
+  .container {
+    max-width: 1640px;
+  }
+
+  .heading {
+    font-size: 52px;
+  }
+
+  .subText {
+    font-size: 17px;
+  }
+
+  .cardGrid {
+    gap: 32px;
+  }
+
+  .roleCard {
+    padding: 32px;
+  }
+}
+
+@media (min-width: 2560px) {
+  .container {
+    max-width: 2040px;
+  }
+
+  .heading {
+    font-size: 64px;
+  }
+
+  .subText {
+    font-size: 20px;
+  }
+
+  .list {
+    font-size: 15px;
+  }
+}

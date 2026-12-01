@@ -1,9 +1,7 @@
-import axios from "axios";
-
-const API = `https://prismbackend-27d920759150.herokuapp.com/api/v1/admin`;
+import { apiClient } from "../utils/apiClient";
 
 export const generateReportAPI = (payload) =>
-  axios.post(`${API}/export`, payload, { withCredentials: true });
+  apiClient.post("admin/export", payload);
 
 export const fetchReportsAPI = () =>
-  axios.get(`${API}/exports`, { withCredentials: true });
+  apiClient.get("admin/exports");

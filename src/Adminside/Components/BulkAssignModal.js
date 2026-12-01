@@ -1,144 +1,128 @@
-import React, { useEffect, useState } from "react";
+import React, { useMemo, useState } from "react";
 import styles from "../CSS/BulkAssignModal.module.css";
 import { X } from "lucide-react";
-import axios from "axios";
-import { toast } from "react-toastify";
-import { API_URL } from "../../config";
+import { useAdminData, useAdminResources } from "../context/AdminDataContext";
+import {
+  apiClient,
+  extractResponsePayload,
+  getInitials,
+  notifyError,
+  notifySuccess,
+} from "../utils/apiClient";
 
-const BulkAssignModal = ({ modal, setModal, roles }) => {
+const BulkAssignModal = ({ setModal, roles = [] }) => {
   const [search, setSearch] = useState("");
   const [filterDept, setFilterDept] = useState("");
   const [selectedRole, setSelectedRole] = useState("");
   const [selectedUsers, setSelectedUsers] = useState([]);
-  const [users, setUsers] = useState([]);
+  const [saving, setSaving] = useState(false);
 
-  // NEW: Select All state
-  const [selectAll, setSelectAll] = useState(false);
+  const { upsertResourceItem, invalidate, fetchMany } = useAdminData();
+  const { data } = useAdminResources(["employees"]);
+  const users = Array.isArray(data.employees) ? data.employees : [];
 
-  // Fetch users
-  useEffect(() => {
-    const fetchemployees = async () => {
-      try {
-        const response = await axios.get(
-          `${API_URL}admin/getalluser`,
-          { withCredentials: true }
-        );
-        setUsers(response.data.message);
-      } catch (error) {
-        console.log("Error fetching employees:", error.message);
-      }
-    };
+  const filteredUsers = useMemo(
+    () =>
+      users.filter((u) => {
+        const matchesSearch = u.name?.toLowerCase().includes(search.toLowerCase());
+        const matchesDept = filterDept
+          ? u.role === filterDept || u.department === filterDept
+          : true;
+        return matchesSearch && matchesDept;
+      }),
+    [users, search, filterDept]
+  );
 
-    fetchemployees();
-  }, []);
+  const uniqueFilters = useMemo(
+    () => [...new Set(users.map((u) => u.role || u.department).filter(Boolean))],
+    [users]
+  );
 
-  // Filter users
-  const filteredUsers = users.filter((u) => {
-    const matchesSearch = u.name.toLowerCase().includes(search.toLowerCase());
-    const matchesDept = filterDept ? u.role === filterDept : true;
-    return matchesSearch && matchesDept;
-  });
+  const allFilteredSelected =
+    filteredUsers.length > 0 &&
+    filteredUsers.every((u) => selectedUsers.includes(String(u._id)));
 
-  // Toggle a single user
   const toggleUser = (id) => {
-    if (selectedUsers.includes(id)) {
-      setSelectedUsers(selectedUsers.filter((u) => u !== id));
-    } else {
-      setSelectedUsers([...selectedUsers, id]);
-    }
-  };
-
-  // NEW: Toggle Select All for filtered users
-  const toggleSelectAll = () => {
-    if (selectAll) {
-      // Unselect filtered users
-      const remaining = selectedUsers.filter(
-        (id) => !filteredUsers.some((u) => u._id === id)
-      );
-      setSelectedUsers(remaining);
-      setSelectAll(false);
-    } else {
-      // Select all filtered users
-      const newSelections = [
-        ...new Set([...selectedUsers, ...filteredUsers.map((u) => u._id)]),
-      ];
-      setSelectedUsers(newSelections);
-      setSelectAll(true);
-    }
-  };
-
-  
-  useEffect(() => {
-    const allFilteredSelected = filteredUsers.every((u) =>
-      selectedUsers.includes(u._id)
+    const strId = String(id);
+    setSelectedUsers((prev) =>
+      prev.includes(strId) ? prev.filter((u) => u !== strId) : [...prev, strId]
     );
-    setSelectAll(allFilteredSelected);
-  }, [selectedUsers, filteredUsers]);
+  };
 
- 
+  const toggleSelectAll = () => {
+    if (allFilteredSelected) {
+      const visibleIds = new Set(filteredUsers.map((u) => String(u._id)));
+      setSelectedUsers((prev) => prev.filter((id) => !visibleIds.has(id)));
+    } else {
+      setSelectedUsers((prev) => [
+        ...new Set([...prev, ...filteredUsers.map((u) => String(u._id))]),
+      ]);
+    }
+  };
+
   const assignRole = async () => {
     if (!selectedRole) {
-      toast.error("Please select a role");
+      notifyError("Please select a target role");
       return;
     }
     if (selectedUsers.length === 0) {
-      toast.error("Select at least one user");
+      notifyError("Select at least one employee");
       return;
     }
 
     try {
-        console.log(selectedRole)
-        console.log(selectedUsers)
-      await axios.post(
-        `${API_URL}admin/assignrole`,
-        { role: selectedRole, users: selectedUsers },
-        { withCredentials: true }
-      );
-
-      toast.success("Role assigned successfully!");
+      setSaving(true);
+      const res = await apiClient.post("admin/assignrole", {
+        role: selectedRole,
+        users: selectedUsers,
+      });
+      const updatedRole = extractResponsePayload(res, "message");
+      if (updatedRole && updatedRole._id) {
+        upsertResourceItem("roles", updatedRole);
+      }
+      invalidate("employees");
+      fetchMany(["employees"], { force: true }).catch(() => {});
+      notifySuccess(`Assigned ${selectedUsers.length} user(s) to role`);
       setModal(false);
-      window.location.reload()
     } catch (err) {
-      toast.error("Error assigning role");
-      console.log(err.message);
+      notifyError(err, "Bulk role assignment failed");
+    } finally {
+      setSaving(false);
     }
   };
 
-  if (!modal) return null;
-
   return (
-    <div className={styles.overlay}>
-      <div className={styles.modal}>
-        {/* HEADER */}
+    <div
+      className={styles.overlay}
+      onClick={() => !saving && setModal(false)}
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
         <div className={styles.header}>
           <h2>Bulk Role Assignment</h2>
-          <button className={styles.closeBtn} onClick={() => setModal(false)}>
-            <X size={22} />
+          <button
+            type="button"
+            className={styles.closeBtn}
+            onClick={() => !saving && setModal(false)}
+          >
+            <X size={20} />
           </button>
         </div>
 
         <p className={styles.subtitle}>
-          Select and assign a role to multiple people at once
+          Select a target role and check employees to update in a single operation
         </p>
 
-        {/* SEARCH + FILTER GRID */}
         <div className={styles.topGrid}>
-          <div className={styles.left}>
-            <label className={styles.label}>Search Users</label>
-            <input
-              className={styles.input}
-              placeholder="Search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-
-            <label className={styles.label}>Assign role</label>
+          <div>
+            <label>Select Target Role *</label>
             <select
-              className={styles.input}
+              className={styles.dropdown}
               value={selectedRole}
               onChange={(e) => setSelectedRole(e.target.value)}
             >
-              <option value="">Select a role</option>
+              <option value="">Choose Role...</option>
               {roles.map((r) => (
                 <option key={r._id} value={r._id}>
                   {r.rolename}
@@ -147,75 +131,90 @@ const BulkAssignModal = ({ modal, setModal, roles }) => {
             </select>
           </div>
 
-          <div className={styles.right}>
-            <label className={styles.label}>Filter</label>
+          <div>
+            <label>Filter by Department / Role</label>
             <select
-              className={styles.input}
+              className={styles.dropdown}
               value={filterDept}
               onChange={(e) => setFilterDept(e.target.value)}
             >
-              <option value="">All departments...</option>
-              <option value="Frontend">Frontend</option>
-              <option value="Backend">Backend</option>
-              <option value="UI/UX Designer">UI/UX Designer</option>
-              <option value="QA">QA</option>
-              <option value="Manager">Manager</option>
-              <option value="HR">HR</option>
+              <option value="">All Members</option>
+              {uniqueFilters.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
             </select>
           </div>
         </div>
 
-        <div className={styles.divider}></div>
+        <div className={styles.searchSection}>
+          <input
+            className={styles.searchInput}
+            placeholder="Search employee by name..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
 
-        {/* SELECT ALL */}
-        <div className={styles.selectAllRow}>
+        <label className={styles.selectAllRow}>
           <input
             type="checkbox"
-            checked={selectAll}
+            checked={allFilteredSelected}
             onChange={toggleSelectAll}
           />
-          <label>Select All ({filteredUsers.length} users)</label>
-        </div>
+          <span>
+            Select All Visible ({filteredUsers.length}) ·{" "}
+            <strong>{selectedUsers.length} selected</strong>
+          </span>
+        </label>
 
-        {/* USER LIST */}
         <div className={styles.userList}>
-          {filteredUsers.map((emp) => (
-            <div
-              key={emp._id}
-              className={`${styles.userCard} ${
-                selectedUsers.includes(emp._id) ? styles.selected : ""
-              }`}
-            >
-              <input
-                type="checkbox"
-                checked={selectedUsers.includes(emp._id)}
-                onChange={() => toggleUser(emp._id)}
-              />
-
-              <img
-                src={
-                  emp.profilepicture ||
-                  `https://i.pravatar.cc/150?u=${emp._id}`
-                }
-                alt=""
-                className={styles.avatar}
-              />
-
-              <div className={styles.userDetails}>
-                <div className={styles.userName}>{emp.name}</div>
-                <div className={styles.userRole}>{emp.role}</div>
+          {filteredUsers.map((u) => {
+            const isSel = selectedUsers.includes(String(u._id));
+            return (
+              <div
+                key={u._id}
+                className={`${styles.userCard} ${isSel ? styles.selected : ""}`}
+                onClick={() => toggleUser(u._id)}
+              >
+                <input
+                  type="checkbox"
+                  checked={isSel}
+                  onChange={() => {}}
+                />
+                {u.profilepicture ? (
+                  <img src={u.profilepicture} alt={u.name} className={styles.avatar} />
+                ) : (
+                  <div className={styles.avatarFallback}>{getInitials(u.name)}</div>
+                )}
+                <div className={styles.userDetails}>
+                  <span className={styles.userName}>{u.name}</span>
+                  <span className={styles.userRole}>
+                    {u.role || u?.designation?.name || "Employee"}
+                  </span>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
-        {/* FOOTER */}
         <div className={styles.footer}>
-          <button className={styles.cancelBtn} onClick={() => setModal(false)}>
+          <button
+            type="button"
+            className={styles.cancelBtn}
+            onClick={() => setModal(false)}
+            disabled={saving}
+          >
             Cancel
           </button>
-          <button className={styles.saveBtn} onClick={assignRole}>
-            Assign Role
+          <button
+            type="button"
+            className={styles.saveBtn}
+            onClick={assignRole}
+            disabled={saving}
+          >
+            {saving ? "Assigning..." : `Assign (${selectedUsers.length})`}
           </button>
         </div>
       </div>

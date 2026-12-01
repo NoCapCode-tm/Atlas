@@ -706,4 +706,49 @@ h3{
   }
 }
 
+.tableCard {
+  background: rgba(16, 18, 25, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  padding: 20px;
+  margin-top: 20px;
+  color: #f8fafc;
+}
+
+.tableWrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.scorePill {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.pagination button {
+  padding: 7px 14px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f8fafc;
+  cursor: pointer;
+}
+
+.pagination button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (min-width: 1920px) {
+  .page {
+    padding: 36px 56px;
+  }
+}
+
+
 

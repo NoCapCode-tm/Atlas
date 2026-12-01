@@ -1,7 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
-import axios from "axios";
+import React, { useMemo, useState } from "react";
 import styles from "../CSS/Dailyreport.module.css";
-import { API_URL } from "../../config";
 import {
   ResponsiveContainer,
   AreaChart,
@@ -11,8 +9,11 @@ import {
   YAxis,
   CartesianGrid,
 } from "recharts";
+import { RefreshCw } from "lucide-react";
 import { InfoTooltip } from "./InfoTooltip";
-
+import { ChartCardSkeleton, KpiRowSkeleton } from "./AdminSkeleton";
+import { useAdminResources } from "../context/AdminDataContext";
+import { safePercent } from "../utils/apiClient";
 
 const toISTDateKey = (date) =>
   new Date(date).toLocaleDateString("en-CA", {
@@ -21,9 +22,7 @@ const toISTDateKey = (date) =>
 
 const startOfTodayIST = () => {
   const d = new Date();
-  const ist = new Date(
-    d.toLocaleString("en-US", { timeZone: "Asia/Kolkata" })
-  );
+  const ist = new Date(d.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
   ist.setHours(0, 0, 0, 0);
   return ist;
 };
@@ -31,7 +30,6 @@ const startOfTodayIST = () => {
 const getLastNDaysIST = (n) => {
   const out = [];
   const today = startOfTodayIST();
-
   for (let i = n - 1; i >= 0; i--) {
     const d = new Date(today);
     d.setDate(today.getDate() - i);
@@ -43,125 +41,81 @@ const getLastNDaysIST = (n) => {
 const makeWeekBuckets = (dates) => {
   const weeks = [];
   let idx = 1;
-
   for (let i = 0; i < dates.length; i += 7) {
     const chunk = dates.slice(i, i + 7);
-    const start = chunk[0];
-    const end = chunk[chunk.length - 1];
-
     weeks.push({
-      label: `W${idx} (${start.slice(5)}→${end.slice(5)})`,
+      label: `W${idx} (${chunk[0].slice(5)}→${chunk[chunk.length - 1].slice(5)})`,
       dates: chunk,
     });
     idx++;
   }
-
   return weeks;
 };
 
-
 export default function DailyReport() {
-  const [reports, setReports] = useState([]);
-  const [users, setUsers] = useState([]);
-  const [metrics, setMetrics] = useState([]);
-
   const [selectedUser, setSelectedUser] = useState("all");
   const [rangeDays, setRangeDays] = useState(30);
-  const [loading, setLoading] = useState(true);
 
-  
-  useEffect(() => {
-    (async () => {
-      const res = await axios.get(
-        `${API_URL}admin/getmetrics`
-      );
-      setMetrics(res.data.message || []);
-    })();
-  }, []);
+  const { data, isLoading, isRefreshing, refresh } = useAdminResources([
+    "reports",
+    "employees",
+    "metrics",
+  ]);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        setLoading(true);
-        const res = await axios.get(
-          `${API_URL}admin/getalluser`,
-          { withCredentials: true }
-        );
-        setUsers(res.data.message || []);
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, []);
+  const reports = Array.isArray(data.reports) ? data.reports : [];
+  const users = Array.isArray(data.employees) ? data.employees : [];
+  const metrics = Array.isArray(data.metrics) ? data.metrics : [];
 
-  useEffect(() => {
-    (async () => {
-      const res = await axios.get(
-        `${API_URL}admin/getreports`,
-        { withCredentials: true }
-      );
-      setReports(res.data.message || []);
-    })();
-  }, []);
-
+  const nonAdminUsers = useMemo(
+    () => users.filter((u) => u?.designation?.name !== "Administrator"),
+    [users]
+  );
 
   const rangeDatesArr = useMemo(
     () => getLastNDaysIST(rangeDays),
     [rangeDays]
   );
 
- 
   const companyChartData = useMemo(() => {
-    const map = new Map();
-
+    const metricMap = new Map();
     metrics.forEach((m) => {
-      const key = toISTDateKey(m.date);
-      map.set(key, m);
+      if (m?.date) metricMap.set(toISTDateKey(m.date), m);
     });
 
-    const expectedPerDay = users.length || 1;
+    // Also count direct reports per date if metrics cron didn't backfill
+    const reportCountMap = new Map();
+    reports.forEach((r) => {
+      if (!r?.date) return;
+      const k = toISTDateKey(r.date);
+      reportCountMap.set(k, (reportCountMap.get(k) || 0) + 1);
+    });
+
+    const expectedPerDay = Math.max(nonAdminUsers.length, 1);
 
     return rangeDatesArr.map((d) => {
-      const m = map.get(d);
-      const submitted = m?.reportsSubmitted || 0;
-      const pct = expectedPerDay
-        ? Math.round((submitted / expectedPerDay) * 100)
-        : 0;
-
-      return {
-        date: d,
-        submitted,
-        expected: expectedPerDay,
-        pct,
-      };
+      const m = metricMap.get(d);
+      const submitted = Math.max(m?.reportsSubmitted || 0, reportCountMap.get(d) || 0);
+      const pct = safePercent(submitted, expectedPerDay);
+      return { date: d, submitted, expected: expectedPerDay, pct };
     });
-  }, [metrics, users, rangeDatesArr]);
+  }, [metrics, reports, nonAdminUsers.length, rangeDatesArr]);
 
   const employeeWeeklyChartData = useMemo(() => {
     if (selectedUser === "all") return [];
-
     const userReports = reports.filter(
       (r) =>
-        String(r.user) === String(selectedUser) &&
+        r?.date &&
+        String(r.user?._id || r.user || r.userId) === String(selectedUser) &&
         rangeDatesArr.includes(toISTDateKey(r.date))
     );
-
     const weeks = makeWeekBuckets(rangeDatesArr);
-
     return weeks.map((w) => {
       const submitted = userReports.filter((r) =>
         w.dates.includes(toISTDateKey(r.date))
       ).length;
-
       const expected = w.dates.length;
-      const pct = expected ? Math.round((submitted / expected) * 100) : 0;
-
-      return {
-        label: w.label,
-        submitted,
-        expected,
-        pct,
-      };
+      const pct = safePercent(submitted, expected);
+      return { label: w.label, submitted, expected, pct };
     });
   }, [selectedUser, reports, rangeDatesArr]);
 
@@ -172,27 +126,18 @@ export default function DailyReport() {
         value: d.pct,
       }));
     }
-
     return employeeWeeklyChartData.map((w) => ({
       name: w.label,
       value: w.pct,
     }));
   }, [selectedUser, companyChartData, employeeWeeklyChartData]);
 
-
   const summary = useMemo(() => {
     const src =
-      selectedUser === "all"
-        ? companyChartData
-        : employeeWeeklyChartData;
-
+      selectedUser === "all" ? companyChartData : employeeWeeklyChartData;
     const totalSubmitted = src.reduce((s, x) => s + x.submitted, 0);
     const totalExpected = src.reduce((s, x) => s + x.expected, 0);
-
-    const avgPct = totalExpected
-      ? Math.round((totalSubmitted / totalExpected) * 100)
-      : 0;
-
+    const avgPct = safePercent(totalSubmitted, totalExpected);
     return {
       avgPct,
       totalSubmitted,
@@ -201,104 +146,165 @@ export default function DailyReport() {
     };
   }, [selectedUser, companyChartData, employeeWeeklyChartData]);
 
-  if (loading) {
-    return (
-      <div className={styles.wrap}>
-        <div className={styles.loader}>Loading...</div>
-      </div>
-    );
-  }
-
-  
   return (
     <div className={styles.wrap}>
-      <h1>
-        Daily Report Submission
-        <InfoTooltip text="Trend of daily work report submissions over time" />
-      </h1>
+      <div className={styles.inner}>
+        <div className={styles.header}>
+          <div>
+            <h1>
+              Daily Report Submissions{" "}
+              <InfoTooltip text="Daily compliance rate comparing submitted reports vs expected workforce count" />
+            </h1>
+            <p className={styles.subText}>
+              Track reporting cadence across employees and rolling windows
+            </p>
+          </div>
 
-      <div className={styles.header}>
-        <div className={styles.controls}>
-          <div className={styles.selectWrap}>
-            <select
-              value={selectedUser}
-              onChange={(e) => setSelectedUser(e.target.value)}
+          <div className={styles.controls}>
+            <div className={styles.selectWrap}>
+              <label>Employee</label>
+              <select
+                value={selectedUser}
+                onChange={(e) => setSelectedUser(e.target.value)}
+              >
+                <option value="all">Company Average</option>
+                {nonAdminUsers.map((u) => (
+                  <option key={u._id} value={u._id}>
+                    {u.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className={styles.selectWrap}>
+              <label>Window</label>
+              <select
+                value={rangeDays}
+                onChange={(e) => setRangeDays(Number(e.target.value))}
+              >
+                <option value={7}>Last 7 Days</option>
+                <option value={14}>Last 14 Days</option>
+                <option value={30}>Last 30 Days</option>
+                <option value={90}>Last 90 Days</option>
+              </select>
+            </div>
+
+            <button
+              type="button"
+              className={styles.refreshBtn}
+              onClick={refresh}
+              disabled={isRefreshing}
             >
-              <option value="all">All employees (company)</option>
-              {users.map((u) => (
-                <option key={u._id} value={u._id}>
-                  {u.name} — {u.designation?.name || "No role"}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className={styles.selectWrap}>
-            <select
-              value={rangeDays}
-              onChange={(e) => setRangeDays(Number(e.target.value))}
-            >
-              <option value={7}>Last 7 days</option>
-              <option value={30}>Last 30 days</option>
-              <option value={90}>Last 90 days</option>
-            </select>
+              <RefreshCw size={15} className={isRefreshing ? styles.spin : ""} />
+              {isRefreshing ? "Syncing..." : "Refresh"}
+            </button>
           </div>
         </div>
-      </div>
 
-      <div className={styles.card}>
-        <div className={styles.cardTitle}>
-          <h3>
-            {selectedUser === "all"
-              ? "[ Submission Rate (%) Over Time ]"
-              : `Weekly submission rate for ${
-                  users.find((u) => u._id === selectedUser)?.name || ""
-                }`}
-          </h3>
-        </div>
-
-        <div className={styles.chartArea}>
-          <ResponsiveContainer width="100%" height={260}>
-            <AreaChart data={chartData}>
-              <defs>
-                <linearGradient id="grad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="20%" stopColor="#2035FF" stopOpacity={1} />
-                  <stop offset="100%" stopColor="#6D78FF33" stopOpacity={1} />
-                </linearGradient>
-              </defs>
-
-              <CartesianGrid strokeDasharray="3 3" vertical={false} />
-              {/* <XAxis dataKey="name" /> */}
-              {/* <YAxis domain={[0, 100]} /> */}
-              <Tooltip formatter={(v) => `${v}%`} />
-              <Area
-                type="monotone"
-                dataKey="value"
-                stroke="#2035FF"
-                fill="url(#grad)"
-                fillOpacity={1}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
-      <div className={styles.summaryCard}>
-        <h3>Summary (Last {rangeDays} days)</h3>
-        <div className={styles.summaryGrid}>
-          <div className={styles.leftCol}>
-            <p style={{fontWeight:700}}>Average Submission Rate :<span className={styles.small}>{summary.avgPct}%</span></p>
-            <p style={{fontWeight:700}}>Total Reports Expected :<span className={styles.small}>{summary.totalExpected}</span></p>
-            <p style={{fontWeight:700}}>Total Reports Submitted :<span className={styles.small}>{summary.totalSubmitted}</span></p>
-            <p style={{fontWeight:700}}>Missing Reports :<span className={styles.small}>{summary.missing}</span></p>
+        {isLoading ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+            <KpiRowSkeleton count={4} />
+            <ChartCardSkeleton height={280} />
           </div>
-          <div className={styles.rightCol}>
-            <p className={styles.big}>{summary.avgPct}%</p>
-            <p className={styles.big}>{summary.totalExpected}</p>
-            <p className={styles.big}>{summary.totalSubmitted}</p>
-            <p className={styles.big}>{summary.missing}</p>
-          </div>
-        </div>
+        ) : (
+          <>
+            <div className={styles.kpiRow}>
+              <div className={styles.kpiCard}>
+                <span>Compliance Rate</span>
+                <strong>{summary.avgPct}%</strong>
+              </div>
+              <div className={styles.kpiCard}>
+                <span>Reports Submitted</span>
+                <strong>{summary.totalSubmitted}</strong>
+              </div>
+              <div className={styles.kpiCard}>
+                <span>Expected Volume</span>
+                <strong>{summary.totalExpected}</strong>
+              </div>
+              <div className={styles.kpiCard}>
+                <span>Missed / Pending</span>
+                <strong style={{ color: "#f87171" }}>{summary.missing}</strong>
+              </div>
+            </div>
+
+            <div className={styles.card}>
+              <div className={styles.cardTitle}>
+                <h3>
+                  {selectedUser === "all"
+                    ? "Daily Submission Compliance (%)"
+                    : "Weekly Employee Submission Rate (%)"}
+                </h3>
+              </div>
+
+              <div className={styles.chartArea}>
+                <ResponsiveContainer width="100%" height={280}>
+                  <AreaChart data={chartData}>
+                    <defs>
+                      <linearGradient id="dailyRepGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="10%" stopColor="#6D78FF" stopOpacity={0.75} />
+                        <stop offset="95%" stopColor="#2035FF" stopOpacity={0.04} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" vertical={false} />
+                    <XAxis
+                      dataKey="name"
+                      tick={{ fill: "#94a3b8", fontSize: 12 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      domain={[0, 100]}
+                      tickFormatter={(v) => `${v}%`}
+                      tick={{ fill: "#94a3b8", fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      formatter={(val) => [`${val}%`, "Submission Rate"]}
+                      contentStyle={{
+                        background: "#131620",
+                        border: "1px solid rgba(255,255,255,0.12)",
+                        color: "#fff",
+                        borderRadius: 10,
+                      }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="value"
+                      stroke="#6D78FF"
+                      strokeWidth={2.5}
+                      fill="url(#dailyRepGrad)"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className={styles.summaryCard}>
+              <h3>Period Summary</h3>
+              <div className={styles.summaryGrid}>
+                <div className={styles.leftCol}>
+                  <p>
+                    Average compliance rate:{" "}
+                    <span className={styles.big}>{summary.avgPct}%</span>
+                  </p>
+                  <p>
+                    Submitted / Expected:{" "}
+                    <span className={styles.big}>
+                      {summary.totalSubmitted} / {summary.totalExpected}
+                    </span>
+                  </p>
+                </div>
+                <div className={styles.rightCol}>
+                  <p>
+                    Missing slots:{" "}
+                    <span className={styles.big}>{summary.missing}</span>
+                  </p>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

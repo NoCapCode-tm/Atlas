@@ -1,872 +1,878 @@
-import React, { useEffect, useMemo, useState } from "react";
-import axios from "axios";
-import { API_URL } from "../../config";
+import React, { useMemo, useRef, useState } from "react";
 import styles from "../CSS/Taskspage.module.css";
-import { Pencil, Trash, Search, ChevronLeft, ChevronRight, X, ChevronDown, Bell, Clock3, TriangleAlert, ClipboardList, Plus, MoreVertical, CheckCircle, Paperclip, FileText, Calendar } from "lucide-react";
-import { toast } from "react-toastify";
+import {
+  Pencil,
+  Trash,
+  Search,
+  X,
+  ChevronDown,
+  Clock3,
+  TriangleAlert,
+  ClipboardList,
+  Plus,
+  CheckCircle,
+  Paperclip,
+  FileText,
+  Calendar,
+  RefreshCw,
+} from "lucide-react";
 import dayjs from "dayjs";
-import { useNavigate } from "react-router";
 import Createtaskmodal from "./Createtaskmodal";
+import ConfirmModal from "./ConfirmModal";
+import { KanbanSkeleton, KpiRowSkeleton } from "./AdminSkeleton";
+import { useAdminData, useAdminResources } from "../context/AdminDataContext";
+import {
+  apiClient,
+  buildFileUrl,
+  extractResponsePayload,
+  formatDateShort,
+  formatHours,
+  getInitials,
+  notifyError,
+  notifySuccess,
+} from "../utils/apiClient";
 
 const PRIORITY_CFG = {
-  High:   { color: "#ef4444", bg: "rgba(239,68,68,0.15)",   border: "rgba(239,68,68,0.4)"   },
-  Medium: { color: "#f59e0b", bg: "rgba(245,158,11,0.15)",  border: "rgba(245,158,11,0.4)"  },
-  Low:    { color: "#22c55e", bg: "rgba(34,197,94,0.15)",   border: "rgba(34,197,94,0.4)"   },
-  Urgent: { color: "#a855f7", bg: "rgba(168,85,247,0.15)",  border: "rgba(168,85,247,0.4)"  },
+  Urgent: { color: "#a855f7", bg: "rgba(168,85,247,0.15)", border: "rgba(168,85,247,0.4)" },
+  Critical: { color: "#f43f5e", bg: "rgba(244,63,94,0.15)", border: "rgba(244,63,94,0.4)" },
+  High: { color: "#ef4444", bg: "rgba(239,68,68,0.15)", border: "rgba(239,68,68,0.4)" },
+  Medium: { color: "#f59e0b", bg: "rgba(245,158,11,0.15)", border: "rgba(245,158,11,0.4)" },
+  Low: { color: "#22c55e", bg: "rgba(34,197,94,0.15)", border: "rgba(34,197,94,0.4)" },
 };
+
 const Taskpage = () => {
-  const [tasks, setTasks] = useState([]);
-  const [users, setUsers] = useState([]);
-  const[user,setUser]=useState()
-  const[modal,setModal]=useState(false)
-  const [projects, setProjects] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [editModal, setEditModal] = useState(false);
-  const[taskmodal,setTaskmodal] = useState(false)
-  const [selectedTask, setSelectedTask] = useState(null);
-const [openColumn, setOpenColumn] = useState("todo");
-const [draggedTask, setDraggedTask] = useState(null);
- const [tab, setTab]             = useState("details");
-  const [attachments, setAttachments] = useState([]);
-  const fileInputRef              = React.useRef(null);
-  const [comment, setComments]    = useState("");
+  const [modal, setModal] = useState(false);
+  const [editingTask, setEditingTask] = useState(null);
+  const [inspectedTaskId, setInspectedTaskId] = useState(null);
+  const [confirmDeleteTask, setConfirmDeleteTask] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
+  const [openColumn, setOpenColumn] = useState("To Do");
+  const [draggedTask, setDraggedTask] = useState(null);
+  const [tab, setTab] = useState("details");
+  const [comment, setComment] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [sendingComment, setSendingComment] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
 
-   const [form, setForm] = useState({
-    title: "",
-    linkedproject: "",
-    description: "",
-    status: "",
-    priority: "",
+  const [search, setSearch] = useState("");
+  const [projectFilter, setProjectFilter] = useState("All");
+  const [priorityFilter, setPriorityFilter] = useState("All");
+
+  const fileInputRef = useRef(null);
+
+  const [form, setForm] = useState({
     employeeid: "",
-    dueAt:""
+    priority: "",
+    status: "",
+    dueAt: "",
   });
-  const navigate = useNavigate()
 
- const handleDrop = async (columnId) => {
-  if (!draggedTask) return;
+  const { upsertResourceItem, removeResourceItem } = useAdminData();
+  const { data, isLoading, isRefreshing, refresh } = useAdminResources([
+    "tasks",
+    "employees",
+    "projects",
+    "user",
+  ]);
 
-  if (columnId === "Overdue") {
-    setDraggedTask(null);
-    return;
-  }
+  const tasks = Array.isArray(data.tasks) ? data.tasks : [];
+  const users = Array.isArray(data.employees) ? data.employees : [];
+  const projects = Array.isArray(data.projects) ? data.projects : [];
+  const currentUser = data.user;
 
-  const newStatus = columnId;
+  const inspectedTask = useMemo(
+    () => tasks.find((t) => String(t._id) === String(inspectedTaskId)) || null,
+    [tasks, inspectedTaskId]
+  );
 
-  if (draggedTask.status === newStatus) {
-    setDraggedTask(null);
-    return;
-  }
+  const filteredTasks = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return tasks.filter((t) => {
+      const emp = users.find((u) => String(u._id) === String(t.assignedto));
+      const proj = projects.find((p) => String(p._id) === String(t.projectId));
 
-  try {
-    await axios.put(
-      `${API_URL}admin/updatetask/${draggedTask._id}`,
-      {
-        status: newStatus,
-      },
-      {
-        withCredentials: true,
-      }
-    );
+      const matchesSearch =
+        !q ||
+        t.title?.toLowerCase().includes(q) ||
+        t.description?.toLowerCase().includes(q) ||
+        emp?.name?.toLowerCase().includes(q) ||
+        proj?.projectname?.toLowerCase().includes(q);
 
-    setTasks(prev =>
-      prev.map(task =>
-        task._id === draggedTask._id
-          ? {
-              ...task,
-              status: newStatus,
-            }
-          : task
-      )
-    );
+      const matchesProject =
+        projectFilter === "All" ||
+        (projectFilter === "Standalone" && !t.projectId) ||
+        String(t.projectId) === String(projectFilter);
 
-    toast.success("Task updated");
-  } catch {
-    toast.error("Failed");
-  }
+      const matchesPriority =
+        priorityFilter === "All" || t.priority === priorityFilter;
 
-  setDraggedTask(null);
-};
-
-  // fetch all data
-  useEffect(() => {
-    let mounted = true;
-    async function fetchAll() {
-      try {
-        setLoading(true);
-        const [tRes, uRes, pRes] = await Promise.all([
-          axios.get(`${API_URL}admin/getalltask`, { withCredentials: true }),
-          axios.get(`${API_URL}admin/getalluser`, { withCredentials: true }),
-          axios.get(`${API_URL}admin/getallproject`, { withCredentials: true }),
-        ]);
-
-        if (!mounted) return;
-
-        setTasks(tRes.data.message || tRes.data || []);
-        setUsers(uRes.data.message || uRes.data || []);
-        setProjects(pRes.data.message || pRes.data || []);
-      } catch (err) {
-        console.error("Fetch failed", err);
-        toast.error("Failed to load task manager data");
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    }
-    fetchAll();
-    return () => { mounted = false; };
-  }, []);
-
-  
-
-  // derived enriched rows: join task.assignedto -> user, projectId -> project
-  const enriched = useMemo(() => {
-    const uMap = new Map(users.map((u) => [String(u._id), u]));
-    const pMap = new Map(projects.map((p) => [String(p._id), p]));
-    return tasks.map((t) => {
-      const assigned = uMap.get(String(t.assignedto)) || null;
-      const project = pMap.get(String(t.projectId)) || null;
-      return {
-        ...t,
-        assigned,
-        project,
-      };
+      return matchesSearch && matchesProject && matchesPriority;
     });
-  }, [tasks, users, projects])
+  }, [tasks, users, projects, search, projectFilter, priorityFilter]);
 
+  const handleDrop = async (columnId) => {
+    if (!draggedTask) return;
+    if (columnId === "Overdue" || draggedTask.status === columnId) {
+      setDraggedTask(null);
+      return;
+    }
 
-  // actions (stubbed)
-  const handleEdit = (task) => {
-  setSelectedTask(task);
-  setForm({
-    employeeid: task.assignedto || "",
-    priority: task.priority || "",
-    status: task.status || "",
-    dueAt: task.dueAt ? dayjs(task.dueAt).format("YYYY-MM-DD") : "",
-  });
-  setEditModal(true);
-};
+    const previous = draggedTask;
+    setDraggedTask(null);
 
-
-  const handleDelete = async (task) => {
-    if (!window.confirm(`Delete task "${task.title}" ?`)) return;
+    // Optimistic update
+    upsertResourceItem("tasks", { ...previous, status: columnId });
     try {
-      // replace with real API if exists:
-      await axios.delete(`${API_URL}admin/deletetask/${task._id}`, { withCredentials: true });
-      setTasks((prev) => prev.filter((t) => String(t._id) !== String(task._id)));
-      toast.success("Task deleted");
-      window.location.reload()
+      const res = await apiClient.put(`admin/updatetask/${previous._id}`, {
+        status: columnId,
+      });
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("tasks", updated);
+      }
+      notifySuccess(`Moved to ${columnId}`);
     } catch (err) {
-      console.error("Delete failed", err);
-      toast.error("Delete failed");
+      upsertResourceItem("tasks", previous);
+      notifyError(err, "Failed to move task");
     }
   };
 
-
-const inProgressCount = tasks.filter(
-  t => (t.status || "").toLowerCase() === "in progress"
-).length;
-
-const completedTodayCount = tasks.filter(t => {
-  return(
-   t.status === "Completed"
-  )
- 
-}).length;
-
-const pendingCount = tasks.filter(
-  t => (t.status || "").toLowerCase() === "pending"
-).length;
-
-// Total Active Tasks
-const activeTasks = tasks.filter(
-  (task) =>
-    task.status?.toLowerCase() !== "completed"
-).length;
-
-// High Priority Tasks (Risk Level)
-const highRiskTasks = tasks.filter(
-  (task) =>
-    task.priority?.toLowerCase() === "high"
-).length;
-
-// Average Completion Time
-const completedTasks = tasks.filter(
-  (task) =>
-    task.status?.toLowerCase() === "completed"
-);
-
-const averageCompletionTime = (() => {
-  if (!completedTasks.length) return "0h";
-
-  const totalHours = completedTasks.reduce((sum, task) => {
-    if (!task.createdAt || !task.completedAt) return sum;
-
-    const created = new Date(task.createdAt);
-    const completed = new Date(task.completedAt);
-
-    return (
-      sum +
-      (completed - created) /
-        (1000 * 60 * 60)
-    );
-  }, 0);
-
-  return `${(
-    totalHours / completedTasks.length
-  ).toFixed(1)}h`;
-})();
-
-const stats = [
-  {
-    title: "Tasks Active",
-    value: activeTasks,
-    sub: `${completedTodayCount} Completed`,
-    color: "#2ECC71",
-    icon: <ClipboardList size={28} color="rgba(221, 221, 255, 1)"/>,
-  },
-  {
-    title: "Risk Level",
-    value: highRiskTasks ? "HIGH" : "LOW",
-    sub: `${highRiskTasks} High Priority`,
-    color: highRiskTasks ? "#FF5B4D" : "#A0A0A0",
-    icon: <TriangleAlert size={28} color="rgba(221, 221, 255, 1)"/>,
-  },
-  {
-    title: "Avg. Completion Time",
-    value: averageCompletionTime,
-    sub: `${completedTasks.length} Completed Tasks`,
-    color: "#A0A0A0",
-    icon: <Clock3 size={28} color="rgba(221, 221, 255, 1)"/>,
-  },
-];
-
-const today = new Date();
-today.setHours(0, 0, 0, 0);
-
-const taskColumns = useMemo(() => {
-  return {
-    todo: tasks.filter(
-      (t) => t.status=== "To Do"
-    ),
-
-    pending: tasks.filter(
-      (t) => t.status === "In Progress"
-    ),
-
-    review: tasks.filter(
-      (t) => t.status === "In Review"
-    ),
-
-    completed: tasks.filter(
-      (t) => t.status === "Completed"
-    ),
-
-    overdue: tasks.filter((t) => {
-      if (!t.dueAt) return false;
-
-      return (
-        new Date(t.dueAt) < new Date() &&
-        t.status?.toLowerCase() !== "completed"
-      );
-    }),
+  const openEditModal = (task, e) => {
+    e?.stopPropagation?.();
+    setEditingTask(task);
+    setForm({
+      employeeid: task.assignedto || "",
+      priority: task.priority || "Medium",
+      status: task.status || "To Do",
+      dueAt: task.dueAt ? dayjs(task.dueAt).format("YYYY-MM-DD") : "",
+    });
   };
-}, [tasks]);
 
-const getPriorityClass = (priority) => {
-  switch (priority?.toLowerCase()) {
-    case "high":
-      return styles.high;
+  const handleSaveEdit = async (e) => {
+    e?.preventDefault?.();
+    if (!editingTask?._id) return;
 
-    case "medium":
-      return styles.medium;
-
-    case "low":
-      return styles.low;
-
-    default:
-      return styles.low;
-  }
-};
-
-const getRemaining = (due) => {
-  if (!due) return "";
-
-  const now = new Date();
-  const end = new Date(due);
-
-  const diff = end - now;
-
-  if (diff <= 0) return "Expired";
-
-  const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-
-  if (days > 0)
-    return `${days} day${days > 1 ? "s" : ""} Left`;
-
-  const hours = Math.floor(
-    diff / (1000 * 60 * 60)
-  );
-
-  return `${hours}h Left`;
-};
-
-const getDueText = (due) => {
-  if (!due) return "-";
-
-  const now = new Date();
-
-  const end = new Date(due);
-
-  const diff = end - now;
-
-  if (diff <= 0) return "Overdue";
-
-  const days = Math.ceil(
-    diff / (1000 * 60 * 60 * 24)
-  );
-
-  return `Due in ${days} day${days > 1 ? "s" : ""}`;
-};
-
-      const handlecomment = async () => {
     try {
-      await axios.post(`${API_URL}employee/commentsend`,
-        { comment, taskid: selectedTask, userid: user },
-        { withCredentials: true }
-      );
-      toast.success("Comment sent");
-      window.location.reload();
-    } catch { toast.error("Comment failed"); }
+      setSavingEdit(true);
+      const res = await apiClient.put(`admin/updatetask/${editingTask._id}`, form);
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("tasks", updated);
+      }
+      notifySuccess("Task updated successfully");
+      setEditingTask(null);
+    } catch (err) {
+      notifyError(err, "Could not update task");
+    } finally {
+      setSavingEdit(false);
+    }
   };
+
+  const handleConfirmDelete = async () => {
+    if (!confirmDeleteTask?._id) return;
+    try {
+      setDeleting(true);
+      await apiClient.delete(`admin/deletetask/${confirmDeleteTask._id}`);
+      removeResourceItem("tasks", confirmDeleteTask._id);
+      if (String(inspectedTaskId) === String(confirmDeleteTask._id)) {
+        setInspectedTaskId(null);
+      }
+      notifySuccess(`Task "${confirmDeleteTask.title}" deleted`);
+      setConfirmDeleteTask(null);
+    } catch (err) {
+      notifyError(err, "Delete failed");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleComment = async () => {
+    if (!comment.trim() || !inspectedTask?._id) return;
+    try {
+      setSendingComment(true);
+      await apiClient.post("employee/commentsend", {
+        comment: comment.trim(),
+        taskid: inspectedTask._id,
+        userid: currentUser?._id,
+      });
+      const nextComment = {
+        text: comment.trim(),
+        commentby: currentUser?.name || "Admin",
+        timeat: new Date().toISOString(),
+      };
+      upsertResourceItem("tasks", {
+        ...inspectedTask,
+        comments: [...(inspectedTask.comments || []), nextComment],
+      });
+      setComment("");
+      notifySuccess("Comment added");
+    } catch (err) {
+      notifyError(err, "Could not send comment");
+    } finally {
+      setSendingComment(false);
+    }
+  };
+
   const handleFileSelect = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    setAttachments(prev => [...prev, file]);
+    const file = e.target.files?.[0];
+    if (!file || !inspectedTask?._id) return;
     try {
+      setUploadingFile(true);
       const fd = new FormData();
       fd.append("file", file);
-      fd.append("taskId", selectedTask);
-      await axios.post(
-        `${API_URL}employee/task/upload-attachment`,
-        fd, { withCredentials: true, headers: { "Content-Type": "multipart/form-data" } }
-      );
-      toast.success("Attachment uploaded");
-    } catch { toast.error("Upload failed"); }
+      fd.append("taskId", inspectedTask._id);
+      const res = await apiClient.post("employee/task/upload-attachment", fd, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("tasks", updated);
+      } else {
+        refresh();
+      }
+      notifySuccess("Attachment uploaded");
+    } catch (err) {
+      notifyError(err, "Upload failed");
+    } finally {
+      setUploadingFile(false);
+      e.target.value = "";
+    }
   };
 
-  /* ── Complete / Review ── */
-  const handlecomplete = async () => {
+  const handleStatusQuickChange = async (nextStatus) => {
+    if (!inspectedTask?._id) return;
     try {
-      await axios.post(`${API_URL}employee/complete-task`,
-        { taskid: selectedTask, userid: user}
-      );
-      toast.success("Task completed");
-      window.location.reload();
-    } catch { toast.error("Failed"); }
+      const res = await apiClient.put(`admin/updatetask/${inspectedTask._id}`, {
+        status: nextStatus,
+      });
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("tasks", updated);
+      }
+      notifySuccess(`Task moved to ${nextStatus}`);
+    } catch (err) {
+      notifyError(err, "Status update failed");
+    }
   };
 
-  const handlereview = async () => {
-    try {
-      await axios.post(`${API_URL}employee/review-task`,
-        { taskid: selectedTask, userid: user}
-      );
-      toast.success("Sent for review");
-      window.location.reload();
-    } catch { toast.error("Failed"); }
-  };
-
-   const getFileMeta = (url) => {
-  const name = decodeURIComponent(url.split("/").pop().split("?")[0]);
-  const ext = name.split(".").pop().toLowerCase();
-
-  let type = "file";
-  if (ext === "pdf") type = "pdf";
-  else if (["xls", "xlsx"].includes(ext)) type = "excel";
-  else if (["jpg", "jpeg", "png", "webp"].includes(ext)) type = "image";
-
-  return name;
-};
-      
-
-
-
-const TaskCard = ({ task }) => {
-  const emp = users.find(
-    (u) => String(u._id) === String(task.assignedto)
+  // KPI computations
+  const activeTasks = tasks.filter(
+    (t) => t.status?.toLowerCase() !== "completed"
+  ).length;
+  const completedTasks = tasks.filter(
+    (t) => t.status?.toLowerCase() === "completed"
   );
+  const highRiskTasks = tasks.filter(
+    (t) =>
+      ["high", "urgent", "critical"].includes(t.priority?.toLowerCase() || "") &&
+      t.status?.toLowerCase() !== "completed"
+  ).length;
 
-  const initials =
-    emp?.name
-      ?.split(" ")
-      .map((x) => x[0])
-      .join("")
-      .slice(0, 2)
-      .toUpperCase() || "--";
+  const averageCompletionTime = useMemo(() => {
+    if (!completedTasks.length) return "0h";
+    const totalHours = completedTasks.reduce((sum, task) => {
+      if (!task.createdAt || !task.completedAt) return sum;
+      const diff = new Date(task.completedAt) - new Date(task.createdAt);
+      return sum + Math.max(diff / (1000 * 60 * 60), 0);
+    }, 0);
+    return formatHours(totalHours / completedTasks.length);
+  }, [completedTasks]);
 
- 
+  const stats = [
+    {
+      title: "Active Tasks",
+      value: activeTasks,
+      sub: `${completedTasks.length} Completed`,
+      icon: <ClipboardList size={26} color="#818cf8" />,
+    },
+    {
+      title: "High Priority Open",
+      value: highRiskTasks,
+      sub: highRiskTasks > 0 ? "Needs attention" : "On track",
+      icon: <TriangleAlert size={26} color={highRiskTasks ? "#f87171" : "#34d399"} />,
+    },
+    {
+      title: "Avg. Completion Time",
+      value: averageCompletionTime,
+      sub: `${completedTasks.length} Closed Tasks`,
+      icon: <Clock3 size={26} color="#38bdf8" />,
+    },
+  ];
 
-  return (
-    <div
-  className={styles.taskCard}
-  draggable
-  onDragStart={() => setDraggedTask(task)}
-  onClick={() => {
-    setUser(task?.assignedto);
-    setSelectedTask(task);
-  }}
->
-      <div className={styles.cardTop}>
-        <div>
-          <h4>{task.title}</h4>
+  const taskColumns = useMemo(() => {
+    const now = new Date();
+    return {
+      todo: filteredTasks.filter((t) => t.status === "To Do" || t.status === "Pending"),
+      inProgress: filteredTasks.filter((t) => t.status === "In Progress"),
+      review: filteredTasks.filter((t) => t.status === "In Review"),
+      completed: filteredTasks.filter((t) => t.status === "Completed"),
+      overdue: filteredTasks.filter(
+        (t) =>
+          t.dueAt &&
+          new Date(t.dueAt) < now &&
+          t.status?.toLowerCase() !== "completed"
+      ),
+    };
+  }, [filteredTasks]);
 
-          <span
-            className={`${styles.priority} ${getPriorityClass(
-              task.priority
-            )}`}
-          >
-            {task.priority}
-          </span>
+  const getDueText = (due) => {
+    if (!due) return "No due date";
+    const now = new Date();
+    const end = new Date(due);
+    const diff = end - now;
+    if (diff <= 0) return "Overdue";
+    const days = Math.ceil(diff / (1000 * 60 * 60 * 24));
+    return `Due in ${days}d`;
+  };
+
+  const getPriorityClass = (priority) => {
+    const p = priority?.toLowerCase();
+    if (p === "high" || p === "urgent" || p === "critical") return styles.high;
+    if (p === "medium") return styles.medium;
+    return styles.low;
+  };
+
+  const TaskCard = ({ task }) => {
+    const emp = users.find((u) => String(u._id) === String(task.assignedto));
+    const proj = projects.find((p) => String(p._id) === String(task.projectId));
+
+    return (
+      <div
+        className={styles.taskCard}
+        draggable
+        onDragStart={() => setDraggedTask(task)}
+        onClick={() => {
+          setTab("details");
+          setInspectedTaskId(task._id);
+        }}
+      >
+        <div className={styles.cardTop}>
+          <div>
+            <h4>{task.title}</h4>
+            <div className={styles.cardBadges}>
+              <span className={`${styles.priority} ${getPriorityClass(task.priority)}`}>
+                {task.priority}
+              </span>
+              {proj && <span className={styles.projTag}>{proj.projectname}</span>}
+            </div>
+          </div>
+
+          {emp?.profilepicture ? (
+            <img src={emp.profilepicture} className={styles.avatar} alt={emp.name} />
+          ) : (
+            <div className={styles.avatar} title={emp?.name || "Unassigned"}>
+              {getInitials(emp?.name)}
+            </div>
+          )}
         </div>
 
-        {emp?.profilepicture ? (
-          <img
-            src={emp.profilepicture}
-            className={styles.avatar}
-            alt=""
-          />
-        ) : (
-          <div className={styles.avatar}>
-            {initials}
+        <div className={styles.cardBottom}>
+          <span>{getDueText(task.dueAt)}</span>
+          <div className={styles.actions}>
+            <Pencil
+              size={14}
+              onClick={(e) => openEditModal(task, e)}
+              title="Edit Task"
+            />
+            <Trash
+              size={14}
+              onClick={(e) => {
+                e.stopPropagation();
+                setConfirmDeleteTask(task);
+              }}
+              title="Delete Task"
+            />
           </div>
+        </div>
+      </div>
+    );
+  };
+
+  const TaskColumn = ({ id, title, list, color }) => {
+    const isOpen = openColumn === id;
+    return (
+      <div
+        className={styles.column}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={() => handleDrop(id)}
+      >
+        <div
+          className={styles.columnHeader}
+          style={{ background: color.header }}
+          onClick={() => setOpenColumn(isOpen ? null : id)}
+        >
+          <span>{title}</span>
+          <div className={styles.colHeaderRight}>
+            <span className={styles.count}>{list.length}</span>
+            <ChevronDown
+              size={16}
+              className={`${styles.mobileArrow} ${isOpen ? styles.rotate : ""}`}
+            />
+          </div>
+        </div>
+
+        <div
+          className={`${styles.columnBody} ${isOpen ? styles.open : ""}`}
+          style={{ background: color.background }}
+        >
+          {list.length === 0 ? (
+            <p className={styles.emptyColText}>Drop task here</p>
+          ) : (
+            list.map((task) => <TaskCard key={task._id} task={task} />)
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const inspectedAssignee = useMemo(
+    () =>
+      users.find((u) => String(u._id) === String(inspectedTask?.assignedto)) ||
+      null,
+    [users, inspectedTask]
+  );
+
+  return (
+    <div className={styles.page}>
+      <div className={styles.pageInner}>
+        <div className={styles.header}>
+          <div>
+            <h1>Task Management</h1>
+            <p>Drag tasks across stages, inspect comments/files, and assign deliverables</p>
+          </div>
+          <div className={styles.headerBtns}>
+            <button
+              type="button"
+              className={styles.syncBtn}
+              onClick={refresh}
+              disabled={isRefreshing}
+            >
+              <RefreshCw size={15} className={isRefreshing ? styles.spin : ""} />
+              {isRefreshing ? "Syncing..." : "Refresh"}
+            </button>
+            <button
+              type="button"
+              className={styles.createBtn}
+              onClick={() => setModal(true)}
+            >
+              <Plus size={16} /> Create Task
+            </button>
+          </div>
+        </div>
+
+        {isLoading ? (
+          <div className={styles.skeletonStack}>
+            <KpiRowSkeleton count={3} />
+            <KanbanSkeleton cols={4} cardsPerCol={3} />
+          </div>
+        ) : (
+          <>
+            <div className={styles.statsRow}>
+              {stats.map((item, index) => (
+                <div key={index} className={styles.statCard}>
+                  <div className={styles.statTop}>
+                    <span>{item.title}</span>
+                    {item.icon}
+                  </div>
+                  <div className={styles.statValue}>{item.value}</div>
+                  <div className={styles.statSub}>{item.sub}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className={styles.filterToolbar}>
+              <div className={styles.searchBox}>
+                <Search size={17} />
+                <input
+                  type="text"
+                  placeholder="Search task title, description, assignee, project..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+
+              <div className={styles.selectFilters}>
+                <select
+                  value={projectFilter}
+                  onChange={(e) => setProjectFilter(e.target.value)}
+                >
+                  <option value="All">All Projects</option>
+                  <option value="Standalone">Standalone Tasks</option>
+                  {projects.map((p) => (
+                    <option key={p._id} value={p._id}>
+                      {p.projectname}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={priorityFilter}
+                  onChange={(e) => setPriorityFilter(e.target.value)}
+                >
+                  <option value="All">All Priorities</option>
+                  <option value="Low">Low</option>
+                  <option value="Medium">Medium</option>
+                  <option value="High">High</option>
+                  <option value="Urgent">Urgent</option>
+                </select>
+              </div>
+            </div>
+
+            <div className={styles.kanbanBoard}>
+              <TaskColumn
+                id="To Do"
+                title="To Do / Pending"
+                list={taskColumns.todo}
+                color={{ background: "#14161D", header: "#475569" }}
+              />
+              <TaskColumn
+                id="In Progress"
+                title="In Progress"
+                list={taskColumns.inProgress}
+                color={{ background: "#231B12", header: "#D97706" }}
+              />
+              <TaskColumn
+                id="In Review"
+                title="In Review"
+                list={taskColumns.review}
+                color={{ background: "#132234", header: "#2563EB" }}
+              />
+              <TaskColumn
+                id="Completed"
+                title="Completed"
+                list={taskColumns.completed}
+                color={{ background: "#112821", header: "#059669" }}
+              />
+              <TaskColumn
+                id="Overdue"
+                title="Overdue"
+                list={taskColumns.overdue}
+                color={{ background: "#2B1517", header: "#DC2626" }}
+              />
+            </div>
+          </>
         )}
       </div>
 
-      <div className={styles.cardBottom}>
-        <span>{getDueText(task.dueAt)}</span>
+      {/* CREATE TASK MODAL */}
+      {modal && (
+        <Createtaskmodal
+          modal={modal}
+          setModal={setModal}
+          projects={projects}
+          users={users}
+        />
+      )}
 
-        <span>{getRemaining(task.dueAt)}</span>
-      </div>
-    </div>
-  );
-};
+      {/* EDIT TASK MODAL */}
+      {editingTask && (
+        <div
+          className={styles.overlay}
+          onClick={() => !savingEdit && setEditingTask(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            className={styles.editModal}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSaveEdit}
+          >
+            <button
+              type="button"
+              className={styles.closeBtn}
+              onClick={() => !savingEdit && setEditingTask(null)}
+            >
+              <X size={18} />
+            </button>
 
-const TaskColumn = ({
-  id,
-  title,
-  tasks,
-  color,
-  openColumn,
-  setOpenColumn,
-}) => {
-  const isOpen = openColumn === id;
+            <h2 className={styles.editTitle}>Edit Task: {editingTask.title}</h2>
 
-  return (
-    <div
-      className={styles.column}
-      style={{
-        background: color.background,
-      }}
-    >
-      <div
-        className={styles.columnHeader}
-        style={{
-          background: color.header,
-        }}
-        onClick={() =>
-          setOpenColumn(isOpen ? "" : id)
-        }
-      >
-        <div className={styles.columnTitle}>
-          {title}
+            <label className={styles.editLabel}>Assignee</label>
+            <select
+              className={styles.input}
+              value={form.employeeid}
+              onChange={(e) => setForm({ ...form, employeeid: e.target.value })}
+            >
+              <option value="">Select Assignee</option>
+              {users.map((u) => (
+                <option key={u._id} value={u._id}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
 
-          <span>{tasks.length}</span>
+            <label className={styles.editLabel}>Priority</label>
+            <select
+              className={styles.input}
+              value={form.priority}
+              onChange={(e) => setForm({ ...form, priority: e.target.value })}
+            >
+              {["Low", "Medium", "High", "Urgent"].map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+
+            <label className={styles.editLabel}>Status</label>
+            <select
+              className={styles.input}
+              value={form.status}
+              onChange={(e) => setForm({ ...form, status: e.target.value })}
+            >
+              {["To Do", "Pending", "In Progress", "In Review", "Completed"].map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+
+            <label className={styles.editLabel}>Due Date</label>
+            <input
+              type="date"
+              className={styles.input}
+              value={form.dueAt}
+              onChange={(e) => setForm({ ...form, dueAt: e.target.value })}
+            />
+
+            <button
+              type="submit"
+              className={styles.saveBtn}
+              disabled={savingEdit}
+            >
+              {savingEdit ? "Saving..." : "Save Changes →"}
+            </button>
+          </form>
         </div>
+      )}
 
-        <div className={styles.columnIcons}>
-          <Plus size={18} />
-
-          <MoreVertical size={18} />
-
-          <ChevronDown
-            size={18}
-            className={`${styles.arrow} ${
-              isOpen ? styles.rotate : ""
-            }`}
-          />
-        </div>
-      </div>
-
-      <div
-  className={`${styles.columnBody} ${
-    isOpen ? styles.open : styles.closed
-  }`}
-  onDragOver={(e) => e.preventDefault()}
-  onDrop={() => handleDrop(id)}
-
->
-        {tasks.map((task) => (
-          <TaskCard
-            key={task._id}
-            task={task}
-          />
-        ))}
-      </div>
-    </div>
-  );
-};
-
-   
-  return (
-    <>
-  <div className={styles.page}>
-      <div className={styles.headbutton}>
-        <div className={styles.block}>
-          <h1 className={styles.title}>Task Manager</h1>
-      <span className={styles.subtext}>Track and manage project tasks</span>
-        </div>
-      
-      <button className={styles.addtask} onClick={()=>{setTaskmodal(true)}}>Assign Task</button>
-      </div>
-
-      {/* KPI CARDS */}
-     <div className={styles.statsRow}>
-  {stats.map((item, index) => (
-    <div className={styles.card} key={index}>
-      <div className={styles.cardHeader}>
-        <span className={styles.title1}>
-          {item.title}
-        </span>
-
-        <div className={styles.icon}>
-          {item.icon}
-        </div>
-      </div>
-
-      <div className={styles.value}>
-        {item.value}
-      </div>
-
-     
-    </div>
-  ))}
-</div>
-    
-    {/* Kanban */}
-
-  <div className={styles.kanbanBoard}>
-  <TaskColumn
-    id="To Do"
-    openColumn={openColumn}
-    
-    setOpenColumn={setOpenColumn}
-    title="To Do"
-    tasks={taskColumns.todo}
-    color={{
-      background:"#1A1A1A",
-      header:"#596079"
-    }}
-  />
-
-  <TaskColumn
-    id="In Progress"
-    openColumn={openColumn}
-    setOpenColumn={setOpenColumn}
-    title="In Progress"
-    tasks={taskColumns.pending}
-    color={{
-      background:"#342514",
-      header:"#F3A948"
-    }}
-  />
-
-  <TaskColumn
-    id="In Review"
-    openColumn={openColumn}
-    setOpenColumn={setOpenColumn}
-    title="In Review"
-    tasks={taskColumns.review}
-    color={{
-      background:"#15293F",
-      header:"#3E8BDB"
-    }}
-  />
-  <TaskColumn
-  id="Completed"
-  openColumn={openColumn}
-  setOpenColumn={setOpenColumn}
-  title="Completed"
-  tasks={taskColumns.completed}
-  color={{
-    background: "#17322A",
-    header: "#16A34A",
-  }}
-/>
-
-  <TaskColumn
-    id="Overdue"
-  
-    openColumn={openColumn}
-    setOpenColumn={setOpenColumn}
-    title="Overdue"
-    tasks={taskColumns.overdue}
-    color={{
-      background:"#391A1A",
-      header:"#C64537"
-    }}
-  />
-</div>
-   </div>
-
-    {modal && <Createtaskmodal modal={modal} setModal={setModal} projects={projects} users={users}/>}
-
-    {editModal && (
-  <div className={styles.overlay}>
-    <div className={styles.editModal}>
-      
-      <button
-        className={styles.closeBtn}
-        onClick={() => setEditModal(false)}
-      >
-        <X />
-      </button>
-
-      <h2 className={styles.editTitle}>Edit Details</h2>
-
-      {/* ASSIGNEE */}
-      <select
-        className={styles.input}
-        value={form.employeeid}
-        onChange={(e) => setForm({ ...form, employeeid: e.target.value })}
-      >
-        <option value="">Assignee</option>
-        {users.map((u) => (
-          <option key={u._id} value={u._id}>
-            {u.name}
-          </option>
-        ))}
-      </select>
-
-      {/* PRIORITY */}
-      <select
-        className={styles.input}
-        value={form.priority}
-        onChange={(e) => setForm({ ...form, priority: e.target.value })}
-      >
-        <option value="">Priority</option>
-        {["Low", "Medium", "High", "Urgent"].map((p) => (
-          <option key={p} value={p}>{p}</option>
-        ))}
-      </select>
-
-      {/* STATUS */}
-      <select
-        className={styles.input}
-        value={form.status}
-        onChange={(e) => setForm({ ...form, status: e.target.value })}
-      >
-        <option value="">Status</option>
-        {["To Do","Pending", "In Progress", "Completed"].map((s) => (
-          <option key={s} value={s}>{s}</option>
-        ))}
-      </select>
-
-      {/* DEADLINE */}
-      <input
-        type="date"
-        className={styles.input}
-        value={form.dueAt}
-        onChange={(e) => setForm({ ...form, dueAt: e.target.value })}
-      />
-
-      <button
-        className={styles.saveBtn}
-        onClick={async () => {
-          try {
-            await axios.put(
-              `${API_URL}admin/updatetask/${selectedTask._id}`,
-              form,
-              { withCredentials: true }
-            );
-            toast.success("Task updated");
-            setEditModal(false);
-            window.location.reload();
-          } catch (err) {
-            toast.error("Update failed");
-          }
-        }}
-      >
-        Save →
-      </button>
-
-    </div>
-  </div>
-)}
-
-
-{taskmodal && <Createtaskmodal modal={taskmodal} setModal={setTaskmodal} projects={projects} users={users}/>}
-
-{selectedTask && (
-        <div className={styles.backdrop} onClick={() => setSelectedTask(null)}>
+      {/* SLIDE-OVER TASK INSPECTOR */}
+      {inspectedTask && (
+        <div
+          className={styles.backdrop}
+          onClick={() => setInspectedTaskId(null)}
+        >
           <div className={styles.panel} onClick={(e) => e.stopPropagation()}>
-
             <div className={styles.panelHeader}>
               <div className={styles.panelBadges}>
                 {(() => {
-                  const pcfg = PRIORITY_CFG[selectedTask.priority] || PRIORITY_CFG.Low;
+                  const pcfg = PRIORITY_CFG[inspectedTask.priority] || PRIORITY_CFG.Low;
                   return (
-                    <span className={styles.priorityBadge}
-                      style={{ color: pcfg.color, background: pcfg.bg, border: `1px solid ${pcfg.border}` }}>
-                      {selectedTask.priority} Priority
+                    <span
+                      className={styles.priorityBadge}
+                      style={{
+                        color: pcfg.color,
+                        background: pcfg.bg,
+                        border: `1px solid ${pcfg.border}`,
+                      }}
+                    >
+                      {inspectedTask.priority} Priority
                     </span>
                   );
                 })()}
-                <span className={styles.statusBadge}>{selectedTask.status}</span>
+                <span className={styles.statusBadge}>{inspectedTask.status}</span>
               </div>
-              <button className={styles.closeBtn} onClick={() => setSelectedTask(null)}>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => setInspectedTaskId(null)}
+              >
                 <X size={16} />
               </button>
             </div>
 
-            <h2 className={styles.panelTitle}>{selectedTask.title}</h2>
+            <h2 className={styles.panelTitle}>{inspectedTask.title}</h2>
 
             <div className={styles.panelMeta}>
               <div>
                 <span>ASSIGNEE</span>
-                <p>{user?.name}</p>
+                <p>{inspectedAssignee?.name || "Unassigned"}</p>
               </div>
               <div>
                 <span>DUE DATE</span>
-                <p><Calendar size={13} />
-                  {new Date(selectedTask.dueAt).toLocaleDateString("en-IN", {
-                    day: "2-digit", month: "short", year: "numeric"
-                  })}
+                <p>
+                  <Calendar size={13} /> {formatDateShort(inspectedTask.dueAt)}
                 </p>
               </div>
             </div>
 
             <div className={styles.panelTabs}>
-              <button className={tab === "details" ? styles.activeTab : styles.tabBtn}
-                onClick={() => setTab("details")}>Details</button>
-              <button className={tab === "activity" ? styles.activeTab : styles.tabBtn}
-                onClick={() => setTab("activity")}>Activity & Comments</button>
+              <button
+                type="button"
+                className={tab === "details" ? styles.activeTab : styles.tabBtn}
+                onClick={() => setTab("details")}
+              >
+                Details
+              </button>
+              <button
+                type="button"
+                className={tab === "activity" ? styles.activeTab : styles.tabBtn}
+                onClick={() => setTab("activity")}
+              >
+                Activity &amp; Comments ({inspectedTask.comments?.length || 0})
+              </button>
             </div>
 
-            {tab === "details" && (
+            {tab === "details" ? (
               <div className={styles.panelContent}>
                 <div className={styles.panelCard}>
-                  <h4><FileText size={15} /> Description</h4>
-                  <p>{selectedTask.description}</p>
+                  <h4>
+                    <FileText size={15} /> Description
+                  </h4>
+                  <p>{inspectedTask.description}</p>
                 </div>
 
                 <div className={styles.panelCard}>
-                  <h4><Paperclip size={15} /> Attachments ({selectedTask?.dependencies?.files.length})</h4>
-                  {selectedTask?.dependencies?.files?.length === 0
-                    ? <p className={styles.muted}>No attachments yet</p>
-                    : <ul className={styles.attachList}>
-                        {selectedTask?.dependencies?.files?.map((f, i) => (
+                  <h4>
+                    <Paperclip size={15} /> Attachments (
+                    {inspectedTask?.dependencies?.files?.length || 0})
+                  </h4>
+                  {!inspectedTask?.dependencies?.files?.length ? (
+                    <p className={styles.muted}>No attachments uploaded yet</p>
+                  ) : (
+                    <ul className={styles.attachList}>
+                      {inspectedTask.dependencies.files.map((f, i) => {
+                        const raw = typeof f === "string" ? f : f?.img || "";
+                        const fileName = decodeURIComponent(
+                          raw.split("/").pop().split("?")[0] || `Attachment-${i + 1}`
+                        );
+                        return (
                           <a
-                                          key={i}
-                                          href={f?.img}
-                                          target="_blank"
-                                          rel="noreferrer"
-                                          className={styles.fileCard}
-                                        ><li key={i}><Paperclip size={13} />{getFileMeta(f?.img)}</li></a>
-                        ))}
-                      </ul>
-                  }
-                  <button className={styles.attachBtn}
-                    onClick={() => fileInputRef.current.click()}>
-                    + Add Attachment
+                            key={i}
+                            href={buildFileUrl(raw)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className={styles.fileCard}
+                          >
+                            <li>
+                              <Paperclip size={13} /> {fileName}
+                            </li>
+                          </a>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  <button
+                    type="button"
+                    className={styles.attachBtn}
+                    disabled={uploadingFile}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    {uploadingFile ? "Uploading..." : "+ Add Attachment"}
                   </button>
-                  <input type="file" ref={fileInputRef} style={{ display: "none" }}
-                    onChange={handleFileSelect} />
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    style={{ display: "none" }}
+                    onChange={handleFileSelect}
+                  />
                 </div>
 
-                {selectedTask.status !== "Completed" && (
+                {inspectedTask.status !== "Completed" && (
                   <div className={styles.panelFooter}>
-                    <button className={styles.completeBtn} onClick={handlecomplete}>
+                    <button
+                      type="button"
+                      className={styles.completeBtn}
+                      onClick={() => handleStatusQuickChange("Completed")}
+                    >
                       <CheckCircle size={16} /> Mark Complete
                     </button>
-                    <button className={styles.reviewBtn} onClick={handlereview}
-                      disabled={selectedTask.status === "Pending"}>
-                      Submit for Review
+                    <button
+                      type="button"
+                      className={styles.reviewBtn}
+                      onClick={() => handleStatusQuickChange("In Review")}
+                      disabled={inspectedTask.status === "In Review"}
+                    >
+                      Move to Review
                     </button>
                   </div>
                 )}
               </div>
-            )}
-
-            {tab === "activity" && (
+            ) : (
               <div className={styles.panelContent}>
                 <div className={styles.comments}>
-                  {selectedTask.comments?.map((c, i) => (
-                    <div key={i} className={styles.commentCard}>
-                      <div className={styles.commentHeader}>
-                        <span className={styles.commentAuthor}>{c.commentby}</span>
-                        <span className={styles.commentTime}>
-                          {new Date(c.timeat).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
-                        </span>
+                  {!inspectedTask.comments?.length ? (
+                    <p className={styles.muted}>No comments yet. Start a thread below.</p>
+                  ) : (
+                    inspectedTask.comments.map((c, i) => (
+                      <div key={i} className={styles.commentCard}>
+                        <div className={styles.commentHeader}>
+                          <span className={styles.commentAuthor}>
+                            {c.commentby || "Member"}
+                          </span>
+                          <span className={styles.commentTime}>
+                            {c.timeat
+                              ? new Date(c.timeat).toLocaleTimeString("en-IN", {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })
+                              : ""}
+                          </span>
+                        </div>
+                        <p>{c.text}</p>
                       </div>
-                      <p>{c.text}</p>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
 
                 <div className={styles.commentBox}>
-                  <textarea placeholder="Write a comment…"
-                    value={comment} onChange={(e) => setComments(e.target.value)} />
-                  <button className={styles.sendBtn} onClick={handlecomment}>➤</button>
+                  <textarea
+                    placeholder="Write a comment..."
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className={styles.sendBtn}
+                    onClick={handleComment}
+                    disabled={sendingComment || !comment.trim()}
+                  >
+                    {sendingComment ? "..." : "➤"}
+                  </button>
                 </div>
 
                 <div className={styles.historySection}>
                   <h4>TASK HISTORY</h4>
                   <div className={styles.timeline}>
-                    {selectedTask.history?.map((h, i) => (
+                    {(inspectedTask.history || []).map((h, i) => (
                       <div key={i} className={styles.timelineItem}>
                         <span className={styles.timelineDot} />
                         <div>
-                          <p><strong>{h.actionby}</strong> {h.title}</p>
+                          <p>
+                            <strong>{h.actionby}</strong> {h.title}
+                          </p>
                           <span>
-                            {new Date(h.timeat).toLocaleDateString("en-IN", {
-                              day: "2-digit", month: "2-digit", year: "numeric"
-                            })} at {new Date(h.timeat).toLocaleTimeString("en-IN", {
-                              hour: "2-digit", minute: "2-digit"
-                            })}
+                            {h.timeat
+                              ? `${formatDateShort(h.timeat)} · ${new Date(
+                                  h.timeat
+                                ).toLocaleTimeString("en-IN", {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}`
+                              : ""}
                           </span>
                         </div>
                       </div>
                     ))}
                   </div>
                 </div>
-
-                {selectedTask.status !== "Completed" && (
-                  <div className={styles.panelFooter}>
-                    <button className={styles.completeBtn} onClick={handlecomplete}>
-                      <CheckCircle size={16} /> Mark Complete
-                    </button>
-                    <button className={styles.reviewBtn} onClick={handlereview}
-                      disabled={selectedTask.status === "Pending"}>
-                      Submit for Review
-                    </button>
-                  </div>
-                )}
-                {selectedTask.status === "Completed" && (
-                  <div className={styles.panelFooter}>
-                    <button className={styles.completeBtn} onClick={handlecomplete}  disabled={selectedTask.status === "Completed"}>
-                      <CheckCircle size={16} /> Mark Complete
-                    </button>
-                    <button className={styles.reviewBtn} onClick={handlereview}>
-                      Submit for Review
-                    </button>
-                  </div>
-                )}
               </div>
             )}
           </div>
         </div>
       )}
 
-</>
+      <ConfirmModal
+        open={Boolean(confirmDeleteTask)}
+        title="Delete Task"
+        message={`Are you sure you want to permanently delete "${confirmDeleteTask?.title}"?`}
+        confirmLabel="Delete Task"
+        loading={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => !deleting && setConfirmDeleteTask(null)}
+      />
+    </div>
   );
 };
 
