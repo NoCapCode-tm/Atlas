@@ -1,1172 +1,953 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import styles from "../CSS/EmployeeDashboard.module.css";
 import {
-  Calendar,
-  Send,
-  Megaphone,
+  ArrowRight,
   Bell,
-  Clock,
+  Calendar,
+  CheckCircle2,
   CheckSquare,
+  Clock,
+  FolderKanban,
+  Megaphone,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Send,
+  Square,
 } from "lucide-react";
-
 import {
   AreaChart,
   Area,
   XAxis,
+  YAxis,
+  CartesianGrid,
   Tooltip,
-  ResponsiveContainer
+  ResponsiveContainer,
 } from "recharts";
-import axios from "axios";
-import { toast } from "react-toastify";
-import { useNavigate } from "react-router";
-import { useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import DailyReportModal from "./DailyReportModal";
 import Createtask from "./CreateTask";
 import useWindowWidth from "../../useWindowWidth";
-import PageLoader from "./PageLoader"; // Adjust the relative path if it's stored in a different folder like "../components/PageLoader"
-import { API_URL } from "../../config";
+import { useAdminData, useAdminResources } from "../../Adminside/context/AdminDataContext";
+import {
+  apiClient,
+  buildFileUrl,
+  formatDateShort,
+  formatDateTimeShort,
+  getInitials,
+  getUserAvatar,
+  notifyError,
+  notifySuccess,
+} from "../../Adminside/utils/apiClient";
+import {
+  ChartCardSkeleton,
+  KpiRowSkeleton,
+  SkeletonBlock,
+  TableSkeleton,
+} from "../../Adminside/Components/AdminSkeleton";
 
+const getLocalDateKey = (value) => {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+    d.getDate()
+  ).padStart(2, "0")}`;
+};
+
+const formatTimer = (secs) => {
+  const s = Math.max(0, Number(secs) || 0);
+  const h = String(Math.floor(s / 3600)).padStart(2, "0");
+  const m = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+  const rem = String(s % 60).padStart(2, "0");
+  return `${h}:${m}:${rem}`;
+};
 
 export default function EmployeeDashboard() {
-  const [user, setUser] = useState("")
-  const [tasks, setTasks] = useState([])
-  const navigate = useNavigate()
-  const [projects, setProjects] = useState([])
-  const [announcements, setAnnouncements] = useState([])
-  const [reports, setReports] = useState([])
-  const [attendance, setAttendance] = useState([])
+  const navigate = useNavigate();
   const width = useWindowWidth();
   const isMobile = width < 768;
+
   const [timerStatus, setTimerStatus] = useState("PUNCH_OUT");
-  const [overlay, setOverlay] = useState(false);
-  const [modaltasks, setModaltasks] = useState([])
-  const [noncompleted, setNoncompleted] = useState([])
-  const [taskmodal, setTaskmodal] = useState(false)
-  const [subtask, setSubtask] = useState([])
-  const [task, setTask] = useState(false)
-  const [mobileTab, setMobileTab] = useState("tasks"); // "tasks" | "activity"
-
-  // PUNCH_IN | BREAK | PUNCH_OUT
-
   const [seconds, setSeconds] = useState(0);
-  const timerRef = React.useRef(null);
-  const [showDropdown, setShowDropdown] = useState(false);
+  const timerRef = useRef(null);
 
-  const [pageLoading, setPageLoading] = useState(true);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [createTaskOpen, setCreateTaskOpen] = useState(false);
+  const [mobileTab, setMobileTab] = useState("tasks");
+  const [busyTaskId, setBusyTaskId] = useState(null);
 
+  const { upsertResourceItem, fetchResource } = useAdminData();
+  const { data, isLoading, isRefreshing, refresh } = useAdminResources([
+    "user",
+    "tasks",
+    "projects",
+    "attendance",
+    "reports",
+    "announcements",
+    "employees",
+  ]);
 
-  //page loading
+  const user = data.user || null;
+  const allTasks = Array.isArray(data.tasks) ? data.tasks : [];
+  const allProjects = Array.isArray(data.projects) ? data.projects : [];
+  const allAttendance = Array.isArray(data.attendance) ? data.attendance : [];
+  const allReports = Array.isArray(data.reports) ? data.reports : [];
+  const allAnnouncements = Array.isArray(data.announcements) ? data.announcements : [];
+  const employees = Array.isArray(data.employees) ? data.employees : [];
+
+  // Synchronized attendance timer without page reload
   useEffect(() => {
-    if (
-      user &&
-      tasks.length >= 0 &&
-      projects.length >= 0 &&
-      attendance &&
-      reports &&
-      announcements &&
-      Array.isArray(subtask)
-    ) {
-      const timer = setTimeout(() => {
-        setPageLoading(false);
-      }, 600);
+    const syncTimer = () => {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      const status = localStorage.getItem("prism_timer_status");
+      const start = localStorage.getItem("prism_timer_start");
 
-      return () => clearTimeout(timer);
-    }
-  }, [user, tasks, projects, attendance, reports, subtask]);
-
-  //all get apis togetherfor smooth loading
-  useEffect(() => {
-    let mounted = true;
-
-    const loadDashboard = async () => {
-      setPageLoading(true);
-      const startTime = Date.now();
-
-      try {
-        const [
-          userRes,
-          taskRes,
-          projectRes,
-          attendanceRes,
-          reportRes,
-          announceres,
-          subtaskRes
-        ] = await Promise.all([
-          axios.get(`${API_URL}admin/getuser`, { withCredentials: true }),
-          axios.get(`${API_URL}admin/getalltask`),
-          axios.get(`${API_URL}admin/getallproject`),
-          axios.get(`${API_URL}admin/getattendance`),
-          axios.get(`${API_URL}admin/getreports`),
-          axios.get(`${API_URL}admin/getannouncements`),
-          axios.get(`${API_URL}employee/getsubtask`)
-        ]);
-
-        if (!mounted) return;
-
-        setUser(userRes.data.message);
-        setTasks(taskRes.data.message);
-        setProjects(projectRes.data.message);
-        setSubtask(subtaskRes.data.message)
-
-        const userId = userRes.data.message._id;
-
-        setAttendance(
-          attendanceRes.data.message.filter(a => String(a.user) === String(userId))
-        );
-
-        setReports(
-          reportRes.data.message.filter(r => String(r.user) === String(userId))
-        );
-        setAnnouncements(announceres.data.message?.filter(a =>
-          Array.isArray(a.channels) &&
-          a.channels.includes("Dashboard Banner") &&
-          Array.isArray(a?.audience?.includeUsers) &&
-          a.audience.includeUsers.includes(userId)
-        ));
-
-      } catch (err) {
-        toast.error("Failed to load dashboard");
-      } finally {
-        const elapsed = Date.now() - startTime;
-        const delay = Math.max(800 - elapsed, 0);
-
-        setTimeout(() => {
-          if (mounted) setPageLoading(false);
-        }, delay);
+      if (status === "PUNCH_IN" && start) {
+        setTimerStatus("PUNCH_IN");
+        setSeconds(Math.max(0, Math.floor((Date.now() - Number(start)) / 1000)));
+        timerRef.current = setInterval(() => {
+          setSeconds(Math.max(0, Math.floor((Date.now() - Number(start)) / 1000)));
+        }, 1000);
+      } else if (status === "BREAK") {
+        setTimerStatus("BREAK");
+        setSeconds(0);
+      } else {
+        setTimerStatus("PUNCH_OUT");
+        setSeconds(0);
       }
     };
 
-    loadDashboard();
-
+    syncTimer();
+    window.addEventListener("atlas:timer-sync", syncTimer);
+    window.addEventListener("storage", syncTimer);
     return () => {
-      mounted = false;
+      if (timerRef.current) clearInterval(timerRef.current);
+      window.removeEventListener("atlas:timer-sync", syncTimer);
+      window.removeEventListener("storage", syncTimer);
     };
   }, []);
-
-
-  //attendance system
-
-  useEffect(() => {
-    const status = localStorage.getItem("prism_timer_status");
-    const start = localStorage.getItem("prism_timer_start");
-
-    if (status === "PUNCH_IN" && start) {
-      setTimerStatus("PUNCH_IN");
-
-      timerRef.current = setInterval(() => {
-        setSeconds(Math.floor((Date.now() - Number(start)) / 1000));
-      }, 1000);
-    }
-    else if (status === "BREAK") {
-      setTimerStatus("BREAK");
-      setSeconds(0); // ya last saved value agar chaho
-    }
-    else {
-      setTimerStatus("PUNCH_OUT");
-      setSeconds(0);
-    }
-  }, []);
-
 
   const punchIn = async () => {
-    if (timerStatus === "PUNCH_IN") return;
-
-    await axios.post(
-      `${API_URL}employee/start-attendance`,
-      { userId: user._id },
-      { withCredentials: true }
-    );
-
-    const startTime = Date.now();
-    localStorage.setItem("prism_timer_status", "PUNCH_IN");
-    localStorage.setItem("prism_timer_start", startTime);
-
-    setTimerStatus("PUNCH_IN");
-
-    timerRef.current = setInterval(() => {
-      setSeconds(Math.floor((Date.now() - startTime) / 1000));
-    }, 1000);
-    window.location.reload()
-  };
-
-
-  const takeBreak = async () => {
-    if (timerStatus !== "PUNCH_IN") return;
-
-    clearInterval(timerRef.current);
-    timerRef.current = null;
-
-    const startTime = Number(localStorage.getItem("prism_timer_start"));
-    const workedSeconds = Math.floor((Date.now() - startTime) / 1000);
-
-    await axios.post(
-      `${API_URL}employee/save-time`,
-      { userId: user._id, seconds: workedSeconds },
-      { withCredentials: true }
-    );
-    localStorage.setItem("prism_timer_status", "BREAK");
-    localStorage.removeItem("prism_timer_start");
-    setTimerStatus(localStorage.getItem("prism_timer_status"));
-    window.location.reload()
-  };
-
-
-  const punchOut = async () => {
+    if (timerStatus === "PUNCH_IN" || !user?._id) return;
     try {
-      let workedSeconds = 0;
-
-      const start = localStorage.getItem("prism_timer_start");
-      const status = localStorage.getItem("prism_timer_status");
-
-      // agar timer chal raha tha
-      if (status === "PUNCH_IN" && start) {
-        workedSeconds = Math.floor(
-          (Date.now() - Number(start)) / 1000
-        );
-      }
-
-      await axios.post(
-        `${API_URL}employee/punchout`,
-        {
-          userId: user._id,
-          seconds: workedSeconds || 0,
-        },
-        { withCredentials: true }
-      );
-
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-
-      localStorage.removeItem("prism_timer_status");
-      localStorage.removeItem("prism_timer_start");
-
-      setSeconds(0);
-      setTimerStatus("PUNCH_OUT");
-      setShowDropdown(false);
-
-      toast.success("Punched out successfully");
-      window.location.reload()
-
+      await apiClient.post("employee/start-attendance", { userId: user._id });
+      const startTime = Date.now();
+      localStorage.setItem("prism_timer_status", "PUNCH_IN");
+      localStorage.setItem("prism_timer_start", String(startTime));
+      window.dispatchEvent(new Event("atlas:timer-sync"));
+      fetchResource("attendance", { force: true, silent: true }).catch(() => {});
+      notifySuccess("Punched in — timer active");
     } catch (err) {
-      toast.error("Punch out failed");
+      notifyError(err, "Could not start shift timer");
     }
   };
 
-
-
-
-  const formatTimer = (secs) => {
-    const h = String(Math.floor(secs / 3600)).padStart(2, "0");
-    const m = String(Math.floor((secs % 3600) / 60)).padStart(2, "0");
-    const s = String(secs % 60).padStart(2, "0");
-    return `${h}:${m}:${s}`;
+  const takeBreak = async () => {
+    if (timerStatus !== "PUNCH_IN" || !user?._id) return;
+    try {
+      const start = Number(localStorage.getItem("prism_timer_start"));
+      const workedSeconds = start
+        ? Math.max(0, Math.floor((Date.now() - start) / 1000))
+        : 0;
+      await apiClient.post("employee/save-time", {
+        userId: user._id,
+        seconds: workedSeconds,
+      });
+      localStorage.setItem("prism_timer_status", "BREAK");
+      localStorage.removeItem("prism_timer_start");
+      window.dispatchEvent(new Event("atlas:timer-sync"));
+      fetchResource("attendance", { force: true, silent: true }).catch(() => {});
+      notifySuccess("On break — work time saved");
+    } catch (err) {
+      notifyError(err, "Failed to switch to break");
+    }
   };
 
+  const punchOut = async () => {
+    if (!user?._id || timerStatus === "PUNCH_OUT") return;
+    try {
+      const start = localStorage.getItem("prism_timer_start");
+      const status = localStorage.getItem("prism_timer_status");
+      const workedSeconds =
+        status === "PUNCH_IN" && start
+          ? Math.max(0, Math.floor((Date.now() - Number(start)) / 1000))
+          : 0;
+      await apiClient.post("employee/punchout", {
+        userId: user._id,
+        seconds: workedSeconds,
+      });
+      localStorage.removeItem("prism_timer_status");
+      localStorage.removeItem("prism_timer_start");
+      window.dispatchEvent(new Event("atlas:timer-sync"));
+      fetchResource("attendance", { force: true, silent: true }).catch(() => {});
+      notifySuccess("Punched out safely");
+    } catch (err) {
+      notifyError(err, "Punch out failed");
+    }
+  };
 
-
-
-  //stats for card
-  const handletaskstats = () => {
-    // Use String() comparison to avoid ObjectId vs string mismatch
-    const totaltask = tasks.filter(t => String(t.assignedto) === String(user._id))
-
-    const completedtask = totaltask.filter(t => t.status === "Completed")
-    const pendingtask = totaltask.filter(t => t.status === "Pending")
-    const inprogress = totaltask.filter(t => t.status === "In Progress")
-
-    return ({ totaltask, completedtask, pendingtask, inprogress })
-  }
-  const {
-    totaltask,
-    completedtask,
-    pendingtask,
-    inprogress
-  } = handletaskstats();
-
-  //getting todays tasks
-  const getLocalDate = (date) =>
-    new Date(date).toLocaleDateString("en-CA"); // YYYY-MM-DD
-
-  const today = getLocalDate(new Date());
-
-  // Fix: compare both as strings, and also show tasks with no dueAt (unscheduled)
-  const todayTasks = totaltask.filter(
-    t => t.createdAt && getLocalDate(t.createdAt) === today
+  const myTasks = useMemo(
+    () => allTasks.filter((t) => String(t.assignedto) === String(user?._id)),
+    [allTasks, user?._id]
   );
 
-  // Real notifications: overdue tasks + tasks due today not yet completed
+  const myProjects = useMemo(
+    () =>
+      allProjects.filter((p) =>
+        p?.team?.assignedMembers?.some(
+          (m) => String(m?.userId ?? m) === String(user?._id)
+        )
+      ),
+    [allProjects, user?._id]
+  );
+
+  const attendance = useMemo(
+    () => allAttendance.filter((a) => String(a.user) === String(user?._id)),
+    [allAttendance, user?._id]
+  );
+
+  const reports = useMemo(
+    () =>
+      allReports
+        .filter((r) => String(r.user?._id || r.user) === String(user?._id))
+        .sort(
+          (a, b) =>
+            new Date(b.createdAt || b.date).getTime() -
+            new Date(a.createdAt || a.date).getTime()
+        ),
+    [allReports, user?._id]
+  );
+
+  const announcements = useMemo(() => {
+    if (!user?._id) return [];
+    return allAnnouncements.filter((a) => {
+      const targetedAll = a?.audience?.name === "All Employees";
+      const includedUser =
+        Array.isArray(a?.audience?.includeUsers) &&
+        a.audience.includeUsers.some((uid) => String(uid) === String(user._id));
+      return targetedAll || includedUser;
+    });
+  }, [allAnnouncements, user?._id]);
+
+  const completedTasks = useMemo(
+    () => myTasks.filter((t) => t.status === "Completed"),
+    [myTasks]
+  );
+  const inProgressTasks = useMemo(
+    () => myTasks.filter((t) => t.status === "In Progress"),
+    [myTasks]
+  );
+  const pendingReviewTasks = useMemo(
+    () =>
+      myTasks.filter(
+        (t) => t.status === "In Review" || t.status === "To Do" || t.status === "Pending"
+      ),
+    [myTasks]
+  );
+
+  const todayKey = getLocalDateKey(new Date());
+
+  const todayTasks = useMemo(() => {
+    const dueOrCreatedToday = myTasks.filter(
+      (t) =>
+        (t.dueAt && getLocalDateKey(t.dueAt) === todayKey) ||
+        (t.createdAt && getLocalDateKey(t.createdAt) === todayKey)
+    );
+    if (dueOrCreatedToday.length > 0) return dueOrCreatedToday;
+    return myTasks.filter((t) => t.status !== "Completed").slice(0, 5);
+  }, [myTasks, todayKey]);
+
+  const todayReportSubmitted = useMemo(
+    () => reports.some((r) => getLocalDateKey(r.createdAt || r.date) === todayKey),
+    [reports, todayKey]
+  );
+
+  const lastReportText = useMemo(() => {
+    if (!reports.length) return "No reports submitted yet";
+    const latest = reports[0];
+    return `Last sent: ${formatDateTimeShort(latest.createdAt || latest.date)}`;
+  }, [reports]);
+
   const realNotifications = useMemo(() => {
     const notifs = [];
-    const now = new Date();
-
-    totaltask.forEach(t => {
-      if (t.status === "Completed") return;
-      if (!t.dueAt) return;
-      const due = new Date(t.dueAt);
-      const diffHrs = (due - now) / (1000 * 60 * 60);
-
-      if (due < now) {
-        notifs.push({ title: "Task Overdue", sub: t.title, time: getLocalDate(t.dueAt), type: "overdue" });
+    const now = Date.now();
+    myTasks.forEach((t) => {
+      if (t.status === "Completed" || !t.dueAt) return;
+      const dueMs = new Date(t.dueAt).getTime();
+      const diffHrs = (dueMs - now) / 3600000;
+      if (dueMs < now) {
+        notifs.push({
+          title: "Task Overdue",
+          sub: t.title,
+          time: formatDateShort(t.dueAt),
+          type: "overdue",
+        });
       } else if (diffHrs <= 24) {
-        notifs.push({ title: "Due Soon", sub: t.title, time: "Today", type: "soon" });
+        notifs.push({
+          title: "Due Within 24h",
+          sub: t.title,
+          time: "Due soon",
+          type: "soon",
+        });
       }
     });
 
-    // Add recent activity as notifications
-    user?.recentActivity?.slice(0, 2).forEach(r => {
-      const tc = tasks.find(t => t._id === r?.refs);
-      if (tc) {
-        notifs.push({ title: r?.name, sub: tc?.title, time: new Date(r?.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: true }), type: "activity" });
-      }
-    });
+    const recentActs = Array.isArray(user?.recentActivity) ? user.recentActivity : [];
+    [...recentActs]
+      .reverse()
+      .slice(0, 3)
+      .forEach((r) => {
+        const tc = myTasks.find((t) => String(t._id) === String(r?.refs));
+        notifs.push({
+          title: r?.name || "Workspace Activity",
+          sub: tc?.title || "Recorded action",
+          time: r?.time ? formatDateTimeShort(r.time) : "Recent",
+          type: "activity",
+        });
+      });
 
     return notifs.slice(0, 5);
-  }, [totaltask, user, tasks]);
+  }, [myTasks, user?.recentActivity]);
 
-
-
-  //productivity trend
-  const getLocalDateKey = (date) => {
-    const d = new Date(date);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  };
-
-
-  const getLast7Days = () => {
+  const productivityData = useMemo(() => {
     const days = [];
     for (let i = 6; i >= 0; i--) {
       const d = new Date();
       d.setDate(d.getDate() - i);
-
       days.push({
         key: getLocalDateKey(d),
-        label: d.toLocaleDateString("en-US", { weekday: "short" }),
-        count: 0
+        day: d.toLocaleDateString("en-US", { weekday: "short" }),
+        value: 0,
       });
     }
-    return days;
-  };
-
-
-  const getProductivityData = (tasks, userId) => {
-    if (!tasks || !userId) return [];
-
-    const last7Days = getLast7Days();
-
-    const completedTasks = tasks.filter(
-      t => t.assignedto === userId && t.status === "Completed"
-    );
-
-    completedTasks.forEach(task => {
-      if (!task.completedAt) return;
-
-      const completedDateKey = getLocalDateKey(task.completedAt);
-
-      const day = last7Days.find(d => d.key === completedDateKey);
-      if (day) day.count += 1;
+    completedTasks.forEach((task) => {
+      const k = getLocalDateKey(task.completedAt);
+      const bucket = days.find((d) => d.key === k);
+      if (bucket) bucket.value += 1;
     });
+    return days;
+  }, [completedTasks]);
 
-    return last7Days.map(d => ({
-      day: d.label,
-      value: d.count
-    }));
-  };
-
-
-  const productivityData = useMemo(() => {
-    return getProductivityData(tasks, user?._id);
-  }, [tasks, user]);
-
-  useEffect(() => {
-    if (!user?._id) return;
-
-    (async () => {
-      const res = await axios.get(`${API_URL}admin/getattendance`);
-      setAttendance(
-        res.data.message.filter(a => String(a.user) === String(user._id))
-      );
-    })();
-  }, [user]);
-
-  useEffect(() => {
-    if (!user?._id) return;
-
-    (async () => {
-      const res = await axios.get(`${API_URL}admin/getreports`);
-      setReports(
-        res.data.message.filter(r => String(r.user) === String(user._id))
-      );
-    })();
-  }, [user]);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, []);
-
-  //heatmap
-
-  const getLocalDateKey1 = (date) => {
-    const d = new Date(date);
-    return new Date(
-      d.getFullYear(),
-      d.getMonth(),
-      d.getDate()
-    ).toISOString().slice(0, 10);
-  };
-
-
-  const getCurrentMonthDays = () => {
+  const heatmapData = useMemo(() => {
+    if (!user?._id) return [];
     const now = new Date();
     const year = now.getFullYear();
     const month = now.getMonth();
-    const todayKey = getLocalDateKey1(now);
-
     const totalDays = new Date(year, month + 1, 0).getDate();
 
     return Array.from({ length: totalDays }, (_, i) => {
       const d = new Date(year, month, i + 1);
-      const dateKey = getLocalDateKey1(d);
-
-      return {
-        dateKey,
-        isFuture: dateKey > todayKey,
-        level: null
-      };
-    });
-  };
-
-
-  const buildHeatmapData = ({ attendance, reports, tasks, userId }) => {
-    const days = getCurrentMonthDays();
-
-    days.forEach(day => {
-      if (day.isFuture) {
-        day.level = null;
-        return;
+      const dateKey = getLocalDateKey(d);
+      if (dateKey > todayKey) {
+        return { dateKey, level: null, day: i + 1 };
       }
 
       const hasAttendance = attendance.some(
-        a => a.date && getLocalDateKey1(a.date) === day.dateKey
+        (a) => a.date && getLocalDateKey(a.date) === dateKey
       );
-
-      if (!hasAttendance) {
-        day.level = 0;
-        return;
-      }
-
       const hasReport = reports.some(
-        r => r.createdAt && getLocalDateKey1(r.createdAt) === day.dateKey
+        (r) => (r.createdAt || r.date) && getLocalDateKey(r.createdAt || r.date) === dateKey
       );
 
-      if (!hasReport) {
-        day.level = 0;
-        return;
+      if (!hasAttendance && !hasReport) {
+        return { dateKey, level: 0, day: i + 1 };
       }
 
-      const dailyTasks = tasks.filter(
-        t =>
-          String(t.assignedto) === String(userId) &&
-          t.dueAt &&
-          getLocalDateKey1(t.dueAt) === day.dateKey
+      const dailyTasks = myTasks.filter(
+        (t) => t.dueAt && getLocalDateKey(t.dueAt) === dateKey
       );
-      const employeecompleted = totaltask.filter(t => t.completedAt && getLocalDateKey1(t.completedAt) === day.dateKey);
+      const completedDayCount = dailyTasks.filter((t) => t.status === "Completed").length;
 
-      if (!dailyTasks.length && employeecompleted.length > 0) {
-        day.level = 2;
-        return;
-      } else if (!dailyTasks.length && employeecompleted.length >= 0) {
-        day.level = 1;
-        return;
+      if (hasAttendance && hasReport && (dailyTasks.length === 0 || completedDayCount === dailyTasks.length)) {
+        return { dateKey, level: 2, day: i + 1 };
       }
-
-      const completed = dailyTasks.filter(t => t.status === "Completed").length;
-      const ratio = completed / dailyTasks.length;
-
-      day.level = ratio === 1 ? 2 : 1;
+      return { dateKey, level: 1, day: i + 1 };
     });
+  }, [user?._id, todayKey, attendance, reports, myTasks]);
 
-    return days.map(d => ({
-      level: d.level,
-      dateKey: d.dateKey
-    }));
-
+  const handleToggleTaskComplete = async (taskItem) => {
+    if (taskItem.status === "Completed" || busyTaskId === taskItem._id) return;
+    try {
+      setBusyTaskId(taskItem._id);
+      await apiClient.post("employee/completedtask", { taskid: taskItem._id });
+      upsertResourceItem("tasks", {
+        ...taskItem,
+        status: "Completed",
+        completedAt: new Date().toISOString(),
+      });
+      notifySuccess(`"${taskItem.title}" marked complete`);
+    } catch (err) {
+      notifyError(err, "Failed to update task status");
+    } finally {
+      setBusyTaskId(null);
+    }
   };
 
-
-
-
-
-  const heatmapData = useMemo(() => {
-    if (!user?._id) return [];
-    return buildHeatmapData({
-      attendance,
-      reports,
-      tasks,
-      userId: user._id
-    });
-  }, [attendance, reports, tasks, user]);
+  const openReportModalWithTasks = () => {
+    setReportModalOpen(true);
+  };
 
   const getGreeting = () => {
     const hour = new Date().getHours();
-
     if (hour < 12) return "Good morning";
     if (hour < 18) return "Good afternoon";
     return "Good evening";
   };
-  const getReportByDate = (dateKey) => {
-    return reports.find(r => {
-      if (!r.createdAt) return false;
 
-      const reportDateKey = getLocalDateKey1(r.createdAt);
-      return reportDateKey === dateKey;
-    });
-  };
+  const recentFeed = useMemo(() => {
+    const acts = Array.isArray(user?.recentActivity) ? user.recentActivity : [];
+    return [...acts].reverse().slice(0, 6);
+  }, [user?.recentActivity]);
 
-
-
-
-if (pageLoading) {
-  return <PageLoader message="Loading your workspace…" />;
-}
-
-  /* ── Mobile layout ── */
-  if (isMobile) {
-    return (
-      <>
-        <div className={styles.mobilePage}>
-
-          {/* Greeting */}
-          <div className={styles.mobileGreeting}>
-            <h2>{getGreeting()}, <strong>{user?.name?.split(" ")[0]}!</strong></h2>
-            <div className={styles.mobileMeta}>
-              <div className={`${styles.statususer} ${timerStatus === "PUNCH_IN" ? styles.PUNCH_IN : timerStatus === "BREAK" ? styles.BREAK : styles.PUNCH_OUT}`}>
-                <span className={timerStatus === "PUNCH_IN" ? styles.onlineDot : timerStatus === "BREAK" ? styles.breakDot : styles.endDot}></span>
-                <span>{timerStatus === "PUNCH_IN" ? "Online" : timerStatus === "BREAK" ? "Break" : "Offline"}</span>
-              </div>
-              <span className={styles.mobileRole}>{user?.designation?.name}</span>
-            </div>
-          </div>
-
-          {/* Submit standup button */}
-          <button
-            className={styles.mobileStandupBtn}
-            onClick={() => {
-              const todayTasksForModal = totaltask.filter(t => t.dueAt && getLocalDate(t.dueAt) === today);
-              setModaltasks(todayTasksForModal.map(t => ({ id: t._id, text: t.title || t.name, done: t.status === "Completed" })));
-              setNoncompleted(totaltask.filter(t => t?.status !== "Completed"));
-              setOverlay(true);
-            }}
-          >
-            <Send size={16} /> Submit Standup Report
-          </button>
-          <p className={styles.mobileLastSent}>
-            <CheckSquare size={13} /> Last sent: Yesterday, 5:45 PM
-          </p>
-
-          {/* KPI cards — horizontal scroll */}
-          <div className={styles.mobileKpiScroll}>
-            {[
-              { value: totaltask?.length || 0,      label: "Tasks Assigned" },
-              { value: inprogress?.length || 0,     label: "In Progress" },
-              { value: pendingtask?.length || 0,    label: "Pending Review" },
-              { value: completedtask?.length || 0,  label: "Completed" },
-            ].map(({ value, label }) => (
-              <div key={label} className={styles.mobileKpiCard} onClick={() => navigate("/employees/tasks")}>
-                <h2>{value}</h2>
-                <p>{label}</p>
-              </div>
-            ))}
-          </div>
-
-          {/* Tab switcher */}
-          <div className={styles.mobileTabBar}>
-            <button
-              className={`${styles.mobileTabBtn} ${mobileTab === "tasks" ? styles.mobileTabActive : ""}`}
-              onClick={() => setMobileTab("tasks")}
-            >
-              <Calendar size={15} /> Today's Tasks
-            </button>
-            <button
-              className={`${styles.mobileTabBtn} ${mobileTab === "activity" ? styles.mobileTabActive : ""}`}
-              onClick={() => setMobileTab("activity")}
-            >
-              <Clock size={15} /> Recent Activity
-            </button>
-          </div>
-
-          {/* Tab content */}
-          {mobileTab === "tasks" ? (
-            <div className={styles.mobileTabContent}>
-              {todayTasks.length === 0 && (
-                <p className={styles.mobileEmpty}>No tasks due today.</p>
-              )}
-              {todayTasks.map(t => (
-                <TaskRow key={t._id} task={{ ...t, project: projects.find(p => p._id === t.projectId) }} />
-              ))}
-              <button className={styles.addTaskBtn} onClick={() => setTask(true)}>+ Add New Task</button>
-            </div>
-          ) : (
-            <div className={styles.mobileTabContent}>
-              {user?.recentActivity?.map((r, i) => {
-                const tc = tasks.find(t => t._id === r?.refs);
-                return (
-                  <div key={i} className={styles.mobileActivityRow}>
-                    <span className={styles.activityDot}></span>
-                    <div className={styles.mobileActivityInfo}>
-                      <p><strong>{r?.name}</strong> — {tc?.title}</p>
-                      <span>{new Date(r?.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: true })}</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Announcements */}
-          <div className={styles.mobileSectionHeader}>
-            <Megaphone size={18} /><h3>Announcements</h3>
-            <button className={styles.mobileSeeAll} onClick={() => navigate("/employee/announcement")}>See All</button>
-          </div>
-          <div className={styles.mobileSectionCard}>
-            {announcements?.length === 0 && (
-                <p className={styles.mobileEmpty}>No Announcement today.</p>
-              )}
-            {announcements?.map((a, i) => (
-              <Announcement key={i} name={a?.scheduledby} text={a?.details} createdon={a.createdon} />
-            ))}
-          </div>
-
-          {/* Notifications */}
-          <div className={styles.mobileSectionHeader}>
-            <Bell size={18} /><h3>Notifications</h3>
-            <span className={styles.mobileSeeAll}>See All</span>
-          </div>
-          <div className={styles.mobileSectionCard}>
-            {realNotifications.length === 0 ? (
-              <p style={{ fontSize: "12px", color: "#6E768F", padding: "8px 0" }}>No new notifications</p>
-            ) : (
-              realNotifications.map((n, i) => (
-                <NotifRow key={i} title={n.title} sub={n.sub} time={n.time} type={n.type} />
-              ))
-            )}
-          </div>
-
-          {/* Charts row */}
-          <div className={styles.mobileChartsRow}>
-            <div className={styles.mobileChartCard}>
-              <h4>Productivity Trend</h4>
-              <ProductivityChart data={productivityData} compact />
-            </div>
-            <div className={styles.mobileChartCard}>
-              <h4>Activity Snapshot</h4>
-              <ActivityHeatmap heatmapData={heatmapData} reports={reports} compact />
-              <div className={styles.legendCompact}>
-                <div className={styles.restdiv}><span className={styles.grey}></span>Rest</div>
-                <div className={styles.restdiv}><span className={styles.green}></span>Good</div>
-                <div className={styles.restdiv}><span className={styles.darkgreen}></span>Great</div>
-              </div>
-            </div>
-          </div>
-
-        </div>
-
-        <DailyReportModal open={overlay} onClose={() => setOverlay(false)} user={user} tasks={modaltasks} allTasks={noncompleted} allTasksSubtasks={subtask} />
-        {task && <Createtask modal={task} setModal={setTask} user={user} projects={projects} />}
-      </>
-    );
-  }
-
+  const avatar = getUserAvatar(user);
+  const modalTodayTasks = todayTasks.map((t) => ({
+    id: t._id,
+    text: t.title || t.name,
+    done: t.status === "Completed",
+    status: t.status,
+  }));
+  const incompleteTasks = myTasks.filter((t) => t.status !== "Completed");
 
   return (
-    <>
-      <div className={styles.page}>
-        {/* HEADER */}
-        {/* HEADER */}
+    <div className={styles.page}>
+      <div className={styles.pageInner}>
+        {/* TOP HEADER */}
         <div className={styles.topHeader}>
           <div className={styles.leftHeader}>
             <div className={styles.avatarWrap}>
-              <img
-                src={user?.profilepicture || "https://i.pravatar.cc/60?img=9"}
-                alt=""
-                height="100%"
-                width="100%"
-                className={styles.avatar}
-              />
-            </div>
-
-            <div className={styles.userText}>
-              <h2>{getGreeting()}, {user?.name?.split(" ")[0]}!</h2>
-              <div className={styles.userMeta}>
-                <div
-                  className={`${styles.statususer} ${timerStatus === "PUNCH_IN"
-                    ? styles.PUNCH_IN
-                    : timerStatus === "BREAK"
-                      ? styles.BREAK
-                      : styles.PUNCH_OUT
-                    }`}
-                >
-                  <span className={timerStatus === "PUNCH_IN" ? styles.onlineDot : timerStatus === "BREAK" ? styles.breakDot : styles.endDot}></span>
-                  <span>{timerStatus === "PUNCH_IN" ? "Online" : timerStatus === "BREAK" ? "Break" : "Offline"}</span>
-                </div>
-                <span className={styles.sep}>•</span>
-                <span>{user?.role || "No Role"}</span>
-                <span className={styles.sep}>•</span>
-                <span>{user?.designation?.name}</span>
-              </div>
-            </div>
-          </div>
-
-          <div className={styles.rightHeader}>
-            <div className={styles.statsRow}>
-              <div className={`${styles.statCard}`} onClick={() => { navigate("/employees/tasks") }}>
-                <div className={styles.headnumber}>
-                  <h2>{totaltask?.length || 0}</h2>
-                  <p>Tasks Assigned</p>
-                </div>
-              </div>
-
-              <div className={styles.statCard1} onClick={() => { navigate("/employees/tasks") }}>
-                <div className={styles.headnumber}>
-                  <h2>{inprogress?.length || 0}</h2>
-                  <p>In Progress</p>
-                </div>
-              </div>
-
-              <div className={styles.statCard2} onClick={() => { navigate("/employees/tasks") }}>
-                <div className={styles.headnumber}>
-                  <h2>{pendingtask?.length || 0}</h2>
-                  <p>Pending Review</p>
-                </div>
-              </div>
-
-              <div className={styles.statCard3} onClick={() => { navigate("/employees/tasks") }}>
-                <div className={styles.headnumber}>
-
-                  <h2>{completedtask?.length || 0}</h2>
-                  <p>Completed</p>
-                </div>
-              </div>
-            </div>
-
-
-
-            {/* <div className={styles.searchBox}>
-      <Search size={16} />
-      <input placeholder="Search tasks, docs..." />
-    </div> */}
-
-            {/* <div className={styles.bell}>
-      <Bell size={18} />
-      <span className={styles.dot}></span>
-    </div> */}
-          </div>
-        </div>
-
-        {/* STATS */}
-
-
-
-
-        {/* MAIN CONTENT */}
-        <div className={styles.dashboardMain}>
-          {/* LEFT COLUMN */}
-          <div className={styles.mainLeft}>
-            {/* TODAY TASKS */}
-            <div className={`${styles.tasksCard} ${styles.hoverCard}`}>
-              <div className={styles.cardHeader}>
-                <h3><Calendar color="rgba(104, 78, 185, 1)" size={20} />Today's Tasks</h3>
-                <span>•••</span>
-              </div>
-              {todayTasks.map(task => (
-                <TaskRow
-                  key={task._id}
-                  task={{
-                    ...task,
-                    project: projects.find(p => p._id === task.projectId)
-                  }}
+              {avatar ? (
+                <img
+                  src={buildFileUrl(avatar)}
+                  alt={user?.name || "Profile"}
+                  className={styles.avatarImg}
                 />
-              ))}
-
-              <button className={styles.addTaskBtn} onClick={() => { setTask(true) }}>+ Add New Task</button>
-            </div>
-
-            {/* BOTTOM ROW */}
-            <div className={styles.bottomRow}>
-              <div className={`${styles.productivityCard} ${styles.hoverCard}`}>
-                <div className={styles.cardHeader}>
-                  <h3>Productivity Trend</h3>
-                  <span className={styles.greenTag}></span>
-                </div>
-                <ProductivityChart data={productivityData} />
-
-                {/* <div className={styles.chartDays}>
-          {["Tue","Wed","Thu","Fri","Sat","Sun"].map(d=>(
-            <span key={d}>{d}</span>
-          ))}
-        </div> */}
-              </div>
-
-              <div className={`${styles.snapshotCard} ${styles.hoverCard}`}>
-                <div className={styles.cardHeader}>
-                  <h3>Activity Snapshot</h3>
-                </div>
-                <ActivityHeatmap
-                  heatmapData={heatmapData}
-                  reports={reports}
-                />
-
-
-                <div className={styles.legend}>
-                  <div className={styles.restdiv}>
-                    <span className={styles.grey}></span>Rest</div>
-                  <div className={styles.restdiv}>
-                    <span className={styles.green}></span>Good</div>
-                  <div className={styles.restdiv}>
-                    <span className={styles.darkgreen}></span>Great</div>
-                </div>
-              </div>
-            </div>
-            {/* RECENT ACTIVITY */}
-            <div className={`${styles.recentActivityCard} ${styles.hoverCard}`}>
-              <div className={styles.cardHeader}>
-                <h3>Recent Activity</h3>
-              </div>
-
-              <ul className={styles.activityList}>
-                {user?.recentActivity?.map((r, index) => {
-
-                  const taskcompleted = tasks.find(t => t._id === r?.refs)
-                  return (
-                    <li key={index}>
-                      <span className={styles.activityDot}></span>
-                      <span className={styles.activityText}>
-                        <b>{r?.name}</b> - {taskcompleted?.title}
-                      </span>
-                      <span className={styles.activityTime}>{new Date(r?.time).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                        hour12: true
-                      })}
-                      </span>
-                    </li>
-
-                  )
-                })}
-
-              </ul>
-            </div>
-
-          </div>
-
-          {/* RIGHT COLUMN */}
-          <div className={styles.mainRight}>
-            {/* DAILY REPORT */}
-            <div className={`${styles.reportCard} ${styles.hoverCard}`}>
-              <span className={styles.reportIcon}><Send /></span>
-              <h3>Daily Report</h3>
-              <p>Please submit your end-of-day report before 6 PM.</p>
-              <button
-                onClick={() => {
-                  const todayTasks = totaltask.filter(
-                    t => t.dueAt && getLocalDate(t.dueAt) === today
-                  );
-
-                  setModaltasks(
-                    todayTasks.map(task => ({
-                      id: task._id,
-                      text: task.title || task.name,
-                      done: task.status === "Completed"
-                    }))
-                  );
-                  const alltasks = totaltask.filter(t => t?.status !== "Completed")
-                  setNoncompleted(alltasks)
-
-                  setOverlay(true);
-                }}
-              >
-                Submit Report
-              </button>
-
-              <span className={styles.reportMeta}>
-                Last sent: Yesterday, 5:45 PM
-              </span>
-            </div>
-
-            {/* NOTIFICATIONS */}
-            <div className={`${styles.infoCard} ${styles.hoverCard}`}>
-              <h3>Notifications</h3>
-              {realNotifications.length === 0 ? (
-                <p style={{ fontSize: "13px", color: "#6E768F", padding: "8px 0" }}>No new notifications</p>
               ) : (
-                realNotifications.map((n, i) => (
-                  <NotifRow key={i} title={n.title} sub={n.sub} time={n.time} type={n.type} />
-                ))
+                <div className={styles.avatarFallback}>{getInitials(user?.name)}</div>
               )}
             </div>
 
-            {/* ANNOUNCEMENTS */}
-            <div className={`${styles.infoCard1} ${styles.hoverCard}`}>
-              <h3>Announcements</h3>
-              <div className={styles.allannouncements}>
-                {announcements?.map((a, index) => (
-                  <Announcement
-                    name={a?.scheduledby}
-                    text={a?.details}
-                    createdon={a.createdon}
-                    key={index}
-                  />
-
-                ))}
+            <div className={styles.userText}>
+              <div className={styles.greetingRow}>
+                <h2>
+                  {getGreeting()}, {user?.name?.split(" ")[0] || "Team"}!
+                </h2>
+                <div
+                  className={`${styles.statusBadge} ${
+                    timerStatus === "PUNCH_IN"
+                      ? styles.badgeOnline
+                      : timerStatus === "BREAK"
+                      ? styles.badgeBreak
+                      : styles.badgeOffline
+                  }`}
+                >
+                  <span className={styles.statusDot} />
+                  {timerStatus === "PUNCH_IN"
+                    ? `Online · ${formatTimer(seconds)}`
+                    : timerStatus === "BREAK"
+                    ? "On Break"
+                    : "Offline"}
+                </div>
               </div>
-
-              <button className={styles.viewAll} onClick={() => { navigate("/employee/announcement") }}>View all announcements</button>
+              <p className={styles.userSubMeta}>
+                {user?.role || "Member"} · {user?.designation?.name || "Employee"} ·{" "}
+                {myProjects.length} Active Project{myProjects.length === 1 ? "" : "s"}
+              </p>
             </div>
+          </div>
+
+          <div className={styles.headerActions}>
+            <div className={styles.quickShiftBar}>
+              {timerStatus !== "PUNCH_IN" ? (
+                <button type="button" className={styles.shiftStartBtn} onClick={punchIn}>
+                  <Play size={14} fill="currentColor" /> Punch In
+                </button>
+              ) : (
+                <>
+                  <button type="button" className={styles.shiftBreakBtn} onClick={takeBreak}>
+                    <Pause size={14} fill="currentColor" /> Break
+                  </button>
+                  <button type="button" className={styles.shiftOutBtn} onClick={punchOut}>
+                    <Square size={14} fill="currentColor" /> Punch Out
+                  </button>
+                </>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className={styles.refreshBtn}
+              onClick={refresh}
+              disabled={isRefreshing}
+            >
+              <RefreshCw size={15} className={isRefreshing ? styles.spin : ""} />
+              <span className={styles.hideOnTiny}>
+                {isRefreshing ? "Syncing..." : "Sync"}
+              </span>
+            </button>
           </div>
         </div>
 
+        {isLoading ? (
+          <div className={styles.skeletonStack}>
+            <KpiRowSkeleton count={4} />
+            <div className={styles.dashboardMain}>
+              <div className={styles.mainLeft}>
+                <TableSkeleton rows={4} cols={3} />
+                <div className={styles.bottomRow}>
+                  <ChartCardSkeleton height={210} />
+                  <ChartCardSkeleton height={210} />
+                </div>
+              </div>
+              <div className={styles.mainRight}>
+                <SkeletonBlock height="185px" radius="16px" />
+                <SkeletonBlock height="220px" radius="16px" />
+              </div>
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* KPI STRIP */}
+            <div className={styles.kpiRow}>
+              <div className={styles.kpiCard} onClick={() => navigate("/employees/tasks")}>
+                <span>Total Assigned</span>
+                <strong>{myTasks.length}</strong>
+                <small>Click to open board</small>
+              </div>
+              <div className={styles.kpiCard} onClick={() => navigate("/employees/tasks")}>
+                <span>In Progress</span>
+                <strong style={{ color: "#fbbf24" }}>{inProgressTasks.length}</strong>
+                <small>Active deliverables</small>
+              </div>
+              <div className={styles.kpiCard} onClick={() => navigate("/employees/tasks")}>
+                <span>To Do / Review</span>
+                <strong style={{ color: "#818cf8" }}>{pendingReviewTasks.length}</strong>
+                <small>Upcoming queue</small>
+              </div>
+              <div className={styles.kpiCard} onClick={() => navigate("/employees/tasks")}>
+                <span>Completed</span>
+                <strong style={{ color: "#34d399" }}>{completedTasks.length}</strong>
+                <small>Finished tasks</small>
+              </div>
+            </div>
+
+            {/* MOBILE REPORT & TABS */}
+            {isMobile && (
+              <div className={styles.mobileQuickStrip}>
+                <button
+                  type="button"
+                  className={styles.mobileStandupBtn}
+                  onClick={openReportModalWithTasks}
+                >
+                  <Send size={15} />{" "}
+                  {todayReportSubmitted ? "Report Submitted Today ✓" : "Submit Daily Standup"}
+                </button>
+                <div className={styles.mobileTabBar}>
+                  <button
+                    type="button"
+                    className={mobileTab === "tasks" ? styles.mobileTabActive : ""}
+                    onClick={() => setMobileTab("tasks")}
+                  >
+                    <Calendar size={14} /> Today&apos;s Tasks
+                  </button>
+                  <button
+                    type="button"
+                    className={mobileTab === "activity" ? styles.mobileTabActive : ""}
+                    onClick={() => setMobileTab("activity")}
+                  >
+                    <Clock size={14} /> Activity
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* MAIN GRID */}
+            <div className={styles.dashboardMain}>
+              <div className={styles.mainLeft}>
+                {(!isMobile || mobileTab === "tasks") && (
+                  <div className={styles.panelCard}>
+                    <div className={styles.cardHeader}>
+                      <div className={styles.cardTitleWrap}>
+                        <Calendar size={18} color="#818cf8" />
+                        <h3>Today&apos;s Focus Tasks</h3>
+                      </div>
+                      <div className={styles.cardHeaderBtns}>
+                        <button
+                          type="button"
+                          className={styles.linkBtn}
+                          onClick={() => navigate("/employees/tasks")}
+                        >
+                          View Board <ArrowRight size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.primaryMiniBtn}
+                          onClick={() => setCreateTaskOpen(true)}
+                        >
+                          <Plus size={14} /> Add Task
+                        </button>
+                      </div>
+                    </div>
+
+                    {todayTasks.length === 0 ? (
+                      <div className={styles.emptyBlock}>
+                        No active tasks queued. Add a personal task or check your Kanban board.
+                      </div>
+                    ) : (
+                      <div className={styles.taskList}>
+                        {todayTasks.map((t) => {
+                          const proj = allProjects.find(
+                            (p) => String(p._id) === String(t.projectId)
+                          );
+                          const isDone = t.status === "Completed";
+                          return (
+                            <div key={t._id} className={styles.taskRow}>
+                              <input
+                                type="checkbox"
+                                checked={isDone}
+                                disabled={isDone || busyTaskId === t._id}
+                                onChange={() => handleToggleTaskComplete(t)}
+                              />
+                              <div
+                                className={styles.taskInfo}
+                                onClick={() => navigate("/employees/tasks")}
+                              >
+                                <p className={isDone ? styles.doneTitle : ""}>{t.title}</p>
+                                <span>
+                                  {proj?.projectname || "Standalone"} · Due{" "}
+                                  {formatDateShort(t.dueAt)}
+                                </span>
+                              </div>
+                              <span
+                                className={`${styles.priorityTag} ${
+                                  styles[(t.priority || "medium").toLowerCase()] || ""
+                                }`}
+                              >
+                                {t.priority || "Medium"}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {(!isMobile || mobileTab === "activity") && (
+                  <div className={styles.panelCard}>
+                    <div className={styles.cardHeader}>
+                      <div className={styles.cardTitleWrap}>
+                        <Clock size={18} color="#818cf8" />
+                        <h3>Recent Activity</h3>
+                      </div>
+                      <button
+                        type="button"
+                        className={styles.linkBtn}
+                        onClick={() => navigate("/employee/projects")}
+                      >
+                        <FolderKanban size={13} /> Projects
+                      </button>
+                    </div>
+
+                    {recentFeed.length === 0 ? (
+                      <div className={styles.emptyBlock}>No recent workspace activity recorded yet.</div>
+                    ) : (
+                      <ul className={styles.activityList}>
+                        {recentFeed.map((act, idx) => {
+                          const refTask = allTasks.find(
+                            (t) => String(t._id) === String(act?.refs)
+                          );
+                          return (
+                            <li key={idx}>
+                              <span className={styles.activityDot} />
+                              <span className={styles.activityText}>
+                                <strong>{act?.name}</strong>
+                                {refTask ? ` · ${refTask.title}` : ""}
+                              </span>
+                              <span className={styles.activityTime}>
+                                {act?.time ? formatDateTimeShort(act.time) : ""}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                )}
+
+                {/* CHARTS */}
+                <div className={styles.bottomRow}>
+                  <div className={styles.panelCard}>
+                    <div className={styles.cardHeader}>
+                      <h3>Productivity Trend (7 Days)</h3>
+                    </div>
+                    <div className={styles.chartBox}>
+                      <ResponsiveContainer width="100%" height={200}>
+                        <AreaChart data={productivityData}>
+                          <defs>
+                            <linearGradient id="empProdGrad" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="5%" stopColor="#818cf8" stopOpacity={0.45} />
+                              <stop offset="95%" stopColor="#818cf8" stopOpacity={0.02} />
+                            </linearGradient>
+                          </defs>
+                          <CartesianGrid
+                            strokeDasharray="3 3"
+                            stroke="rgba(148,163,184,0.12)"
+                            vertical={false}
+                          />
+                          <XAxis
+                            dataKey="day"
+                            axisLine={false}
+                            tickLine={false}
+                            tick={{ fill: "#94a3b8", fontSize: 12 }}
+                          />
+                          <YAxis
+                            allowDecimals={false}
+                            axisLine={false}
+                            tickLine={false}
+                            tick={{ fill: "#64748b", fontSize: 11 }}
+                            width={26}
+                          />
+                          <Tooltip
+                            contentStyle={{
+                              background: "#0f1320",
+                              border: "1px solid rgba(129,140,248,0.35)",
+                              borderRadius: 10,
+                              color: "#f8fafc",
+                            }}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="value"
+                            name="Tasks Completed"
+                            stroke="#818cf8"
+                            strokeWidth={2.5}
+                            fill="url(#empProdGrad)"
+                          />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+
+                  <div className={styles.panelCard}>
+                    <div className={styles.cardHeader}>
+                      <h3>Monthly Check-in Pulse</h3>
+                      <span className={styles.monthTag}>
+                        {new Date().toLocaleDateString("en-US", {
+                          month: "short",
+                          year: "numeric",
+                        })}
+                      </span>
+                    </div>
+                    <ActivityHeatmap heatmapData={heatmapData} reports={reports} />
+                    <div className={styles.legend}>
+                      <div>
+                        <span className={styles.rest} /> Rest
+                      </div>
+                      <div>
+                        <span className={styles.good} /> Partial
+                      </div>
+                      <div>
+                        <span className={styles.great} /> Great
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* RIGHT SIDEBAR CARDS */}
+              <div className={styles.mainRight}>
+                <div className={styles.reportCard}>
+                  <div className={styles.reportTopIcon}>
+                    <Send size={20} />
+                  </div>
+                  <h3>Daily Standup Report</h3>
+                  <p>
+                    Log your completed deliverables and daily summary before end of shift.
+                  </p>
+                  <button
+                    type="button"
+                    className={styles.reportSubmitBtn}
+                    onClick={openReportModalWithTasks}
+                  >
+                    {todayReportSubmitted ? (
+                      <>
+                        <CheckCircle2 size={15} /> View / Add Follow-up
+                      </>
+                    ) : (
+                      <>
+                        <Send size={15} /> Submit Report
+                      </>
+                    )}
+                  </button>
+                  <span className={styles.reportMeta}>
+                    <CheckSquare size={12} /> {lastReportText}
+                  </span>
+                </div>
+
+                <div className={styles.panelCard}>
+                  <div className={styles.cardHeader}>
+                    <div className={styles.cardTitleWrap}>
+                      <Bell size={17} color="#818cf8" />
+                      <h3>Notifications</h3>
+                    </div>
+                  </div>
+                  {realNotifications.length === 0 ? (
+                    <div className={styles.emptyBlock}>All caught up — zero alerts.</div>
+                  ) : (
+                    <div className={styles.notifList}>
+                      {realNotifications.map((n, i) => (
+                        <div
+                          key={i}
+                          className={styles.notifRow}
+                          onClick={() => navigate("/employees/tasks")}
+                        >
+                          <span
+                            className={`${styles.notifDot} ${styles[n.type] || ""}`}
+                          />
+                          <div className={styles.notifBody}>
+                            <p>{n.title}</p>
+                            <span>{n.sub}</span>
+                          </div>
+                          <small>{n.time}</small>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className={styles.panelCard}>
+                  <div className={styles.cardHeader}>
+                    <div className={styles.cardTitleWrap}>
+                      <Megaphone size={17} color="#818cf8" />
+                      <h3>Announcements</h3>
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.linkBtn}
+                      onClick={() => navigate("/employee/announcement")}
+                    >
+                      All ({announcements.length})
+                    </button>
+                  </div>
+
+                  {announcements.length === 0 ? (
+                    <div className={styles.emptyBlock}>No broadcasts right now.</div>
+                  ) : (
+                    <div className={styles.announceList}>
+                      {announcements.slice(0, 3).map((a) => {
+                        const sender = employees.find(
+                          (e) => e.name === a?.scheduledby
+                        );
+                        const senderAvatar = getUserAvatar(sender);
+                        return (
+                          <div
+                            key={a._id}
+                            className={styles.announceItem}
+                            onClick={() => navigate("/employee/announcement")}
+                          >
+                            <div className={styles.announceAvatar}>
+                              {senderAvatar ? (
+                                <img
+                                  src={buildFileUrl(senderAvatar)}
+                                  alt={a?.scheduledby || "Sender"}
+                                />
+                              ) : (
+                                <span>{getInitials(a?.scheduledby || "HR")}</span>
+                              )}
+                            </div>
+                            <div className={styles.announceText}>
+                              <strong>{a?.title || a?.scheduledby}</strong>
+                              <p>{a?.details}</p>
+                              <small>
+                                {a?.scheduledby || "Workspace"} ·{" "}
+                                {formatDateShort(a?.createdon || a?.createdAt)}
+                              </small>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       <DailyReportModal
-        open={overlay}
-        onClose={() => setOverlay(false)}
+        open={reportModalOpen}
+        onClose={() => setReportModalOpen(false)}
         user={user}
-        tasks={modaltasks}
-        allTasks={noncompleted}
-        allTasksSubtasks={subtask}
+        tasks={modalTodayTasks}
+        allTasks={incompleteTasks}
       />
 
-      {/* {taskmodal && <ECreatetaskmodal modal={taskmodal} setModal={setTaskmodal} tasks={totaltask} />} */}
-      {task && <Createtask modal={task} setModal={setTask} user={user} projects={projects} />}
-
-
-
-    </>
-  );
-}
-
-
-function ActivityHeatmap({ heatmapData, reports, compact }) {
-  const [hoverReport, setHoverReport] = useState(null);
-
-  const getLocalDateKey1 = (date) => {
-    const d = new Date(date);
-    return new Date(
-      d.getFullYear(),
-      d.getMonth(),
-      d.getDate()
-    ).toISOString().slice(0, 10);
-  };
-
-  const getReportByDate = (dateKey) => {
-    return reports.find(r => {
-      if (!r.createdAt) return false;
-      return getLocalDateKey1(r.createdAt) === dateKey;
-    });
-  };
-
-
-  return (
-    <div className={styles.heatmapWrapper}>
-      <div className={compact ? styles.heatmap: styles.heatmap}>
-        {heatmapData.map((item, i) => {
-          if (item.level === null) {
-            return <span key={i} className={styles.future} />;
-          }
-
-          const report = getReportByDate(item.dateKey);
-
-          return (
-            <span
-              key={i}
-              className={
-                item.level === 0
-                  ? styles.rest
-                  : item.level === 1
-                    ? styles.good
-                    : styles.great
-              }
-              onMouseEnter={() => {
-                if (report) setHoverReport(report);
-              }}
-              onMouseLeave={() => setHoverReport(null)}
-            />
-          );
-        })}
-      </div>
-
-      {/* 🔥 HOVER REPORT CARD */}
-      {hoverReport && (
-        <div className={styles.reportTooltip}>
-          <h4>{hoverReport.title || "Daily Report"}</h4>
-          <p>{hoverReport.summary}</p>
-        </div>
+      {createTaskOpen && (
+        <Createtask
+          modal={createTaskOpen}
+          setModal={setCreateTaskOpen}
+          user={user}
+          projects={allProjects}
+          onCreated={() => {}}
+        />
       )}
     </div>
   );
 }
 
+function ActivityHeatmap({ heatmapData, reports }) {
+  const [hovered, setHovered] = useState(null);
 
-
-
-function ProductivityChart({ data, compact }) {
-  return (
-    <div className={compact ? styles.chartWrapperCompact : styles.chartWrapper}>
-      <ResponsiveContainer width="100%" height={compact ? 110 : 200}>
-        <AreaChart data={data}>
-          <defs>
-            <linearGradient id="purpleGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#7c3aed" stopOpacity={0.35} />
-              <stop offset="100%" stopColor="#7c3aed" stopOpacity={0} />
-            </linearGradient>
-          </defs>
-
-          {/* <XAxis
-            dataKey="day"
-            axisLine={false}
-            tickLine={false}
-            tick={compact ? false : { fill: "#9ca3af", fontSize: 12 }}
-          /> */}
-
-          <Tooltip />
-
-          <Area
-            type="monotone"
-            dataKey="value"
-            stroke="#7c3aed"
-            strokeWidth={3}
-            fill="url(#purpleGrad)"
-          />
-        </AreaChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
-
-
-
-
-function TaskRow({ task }) {
-  const [checked, setChecked] = useState(task.status === "Completed");
-
-  const handleComplete = async () => {
-    if (checked) return;
-
-    try {
-      await axios.post(
-        `${API_URL}employee/completedtask`,
-        { taskid: task._id },
-        { withCredentials: true }
-      );
-
-      setChecked(true);
-      toast.success("Task marked as completed");
-      window.location.reload()
-    } catch (err) {
-      toast.error("Failed to complete task");
-    }
-  };
+  const reportByDate = useMemo(() => {
+    const map = {};
+    reports.forEach((r) => {
+      const k = getLocalDateKey(r.createdAt || r.date);
+      if (k) map[k] = r;
+    });
+    return map;
+  }, [reports]);
 
   return (
-    <div className={styles.taskRow}>
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={handleComplete}
-        disabled={checked}
-      />
-
-      <div className={styles.taskInfo}>
-        <p
-          style={{
-            textDecoration: checked ? "line-through" : "none",
-            opacity: checked ? 0.6 : 1
-          }}
-        >
-          {task.title}
-        </p>
-
-        <span>
-          {task.project?.projectname || "Project"} •{" "}
-          {new Date(task.dueAt).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit"
-          })}
-        </span>
+    <div className={styles.heatmapWrapper}>
+      <div className={styles.heatmapGrid}>
+        {heatmapData.map((item, idx) => {
+          const rep = reportByDate[item.dateKey];
+          const cls =
+            item.level === null
+              ? styles.future
+              : item.level === 0
+              ? styles.rest
+              : item.level === 1
+              ? styles.good
+              : styles.great;
+          return (
+            <span
+              key={idx}
+              className={`${styles.heatCell} ${cls}`}
+              title={`${item.dateKey}${rep ? `: ${rep.summary}` : ""}`}
+              onMouseEnter={() =>
+                setHovered({
+                  dateKey: item.dateKey,
+                  summary: rep?.summary || "No report submitted on this day",
+                })
+              }
+              onMouseLeave={() => setHovered(null)}
+            />
+          );
+        })}
       </div>
 
-      <span className={`${styles.tag} ${styles[task.priority.toLowerCase()]}`}>
-        {task.priority}
-      </span>
-    </div>
-  );
-}
-
-function NotifRow({ title, sub, time }) {
-  return (
-    <div className={styles.notifRow}>
-      <div className={styles.notifDot}></div>
-      <div>
-        <p>{title}</p>
-        <span>{sub}</span>
-      </div>
-      <small>{time || "30m ago"}</small>
-    </div>
-  );
-}
-
-function Announcement({ createdon, name, text }) {
-
-  const [sender, setSender] = useState()
-  useEffect(() => {
-    const fetchemployees = async () => {
-      try {
-        const response = await axios.get(
-          `${API_URL}admin/getalluser`,
-          { withCredentials: true }
-        );
-        const emp = response.data.message?.find(e => e?.name === name)
-        setSender(emp)
-
-      } catch (error) {
-        console.log("Error fetching employees:", error.message);
-      }
-    };
-
-    fetchemployees();
-  }, []);
-
-  const timeAgo = (createdon) => {
-    if (!createdon) return "";
-
-    const diffMs = Date.now() - new Date(createdon).getTime();
-
-    const seconds = Math.floor(diffMs / 1000);
-    const minutes = Math.floor(diffMs / (1000 * 60));
-    const hours = Math.floor(diffMs / (1000 * 60 * 60));
-    const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-
-    if (seconds < 60) return "Just now";
-    if (minutes < 60) return `${minutes} min ago`;
-    if (hours < 24) return `${hours} hr ago`;
-    return `${days} day${days > 1 ? "s" : ""} ago`;
-  };
-
-
-
-  return (
-    <div className={styles.announceRow}>
-      <div className={styles.avatarMini}>
-        <img src={sender?.profilepicture || ""} alt="/" height="100%" width="100%" />
-      </div>
-      <div>
-        <p>{name} . {sender?.designation?.name}</p>
-        <span>{text}</span>
-        <span>{timeAgo(createdon)}</span>
-
-      </div>
+      {hovered && (
+        <div className={styles.heatmapCaption}>
+          <strong>{formatDateShort(hovered.dateKey)}</strong> — {hovered.summary}
+        </div>
+      )}
     </div>
   );
 }

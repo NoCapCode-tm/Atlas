@@ -1,891 +1,637 @@
-import React, { useEffect, useState } from "react";
+import React, { useMemo, useState } from "react";
 import styles from "../CSS/EmployeeSupport.module.css";
-import { API_URL } from "../../config";
 import {
-  Plus,
-  Filter,
+  ArrowLeft,
+  CheckCircle2,
   Clock,
   MessageSquare,
-  CheckCircle,
-  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Ticket as TicketIcon,
+  X,
 } from "lucide-react";
-import { toast } from "react-toastify";
-import axios from "axios";
-import PageLoader from "./PageLoader"; // Adjust the relative path if it's stored in a different folder like "../components/PageLoader"
+import AdminSelect from "../../Adminside/Components/AdminSelect";
+import { KpiRowSkeleton, TableSkeleton } from "../../Adminside/Components/AdminSkeleton";
+import { useAdminData, useAdminResources } from "../../Adminside/context/AdminDataContext";
+import {
+  apiClient,
+  extractResponsePayload,
+  formatDateShort,
+  formatDateTimeShort,
+  getInitials,
+  notifyError,
+  notifySuccess,
+} from "../../Adminside/utils/apiClient";
 
-export default function EmployeeSupport() {
-    const[tickets,setTickets]=useState([])
-    const[alluser,setallusers]=useState([])
-        const[user,setUser]=useState([])
-    const [form, setForm] = useState({
-    title: "",
-    category: "",
-    priority: "",
-    description: "",
-  });
-  const[comment,setComment]=useState("")
-  const [loading, setLoading] = useState(false);
-  const [createTicketOpen, setCreateTicketOpen] = useState(false);
-  const [createRequestOpen, setCreateRequestOpen] = useState(false); // New state for request modal
-  const [pageLoading, setPageLoading] = useState(true);
-  const[details,setdetails]=useState(false)
-      const[ticket,setticket]=useState({})
-      const[activestatus,setactivestatus]=useState("")
-      const[comments1,setComments1]=useState([])
-      const[activeTab,setActiveTab]=useState("alltickets") // New state for tabs
-      const[requests,setRequests]=useState([]) // New state for requests
-      const[requestForm,setRequestForm]=useState({ // New state for request form
-        type: "",
-        shortDescription: "",
-        detailedInfo: ""
-      })
-      const[ticketFilter,setTicketFilter]=useState("All") // Filter for tickets
-      const[requestFilter,setRequestFilter]=useState("All") // Filter for requests
-
-  useEffect(() => {
-  if (
-    alluser.length>=0 &&
-    user &&
-    tickets.length>=0
-  ) {
-    const timer = setTimeout(() => {
-      setPageLoading(false);
-    }, 600); 
-
-    return () => clearTimeout(timer);
-  }
-}, [user, tickets ,alluser]);
-
-//all get apis togetherfor smooth loading
-useEffect(() => {
-  let mounted = true;
-
-  const loadDashboard = async () => {
-    setPageLoading(true);
-    const startTime = Date.now();
-
-    try {
-      const [
-        userRes,
-        ticketres,
-        usersres,
-      ] = await Promise.all([
-        axios.get(`${API_URL}admin/getuser`, { withCredentials: true }),
-        axios.get(`${API_URL}admin/gettickets`),
-        axios.get(`${API_URL}admin/getalluser`)
-      ]);
-      if (!mounted) return;
-     const currentUser = userRes.data.message;
-      setUser(currentUser);
-
-      const myTickets = ticketres.data.data.filter(
-        t => String(t.raisedby) === String(currentUser._id)
-      );
-
-      setTickets(ticketres.data.data);
-
-      setallusers(usersres.data.message)
-
-      // Mock requests data - replace with actual API call
-      // const mockRequests = [
-      //   {
-      //     _id: "1",
-      //     title: "Leave Request",
-      //     status: "Approved",
-      //     submittedAt: new Date("2026-01-03"),
-      //     details: "Annual leave request for vacation"
-      //   },
-      //   {
-      //     _id: "2",
-      //     title: "Task Extension Request",
-      //     status: "In Review",
-      //     submittedAt: new Date("2026-02-06"),
-      //     details: "Request to extend deadline for Project Alpha"
-      //   },
-      //   {
-      //     _id: "3",
-      //     title: "Resource Access Request",
-      //     status: "Pending",
-      //     submittedAt: new Date("2026-02-01"),
-      //     details: "Access to production database"
-      //   }
-      // ];
-      setRequests(myTickets)
-
-    } catch (err) {
-      toast.error("Failed to load dashboard");
-    } finally {
-      const elapsed = Date.now() - startTime;
-      const delay = Math.max(800 - elapsed, 0);
-
-      setTimeout(() => {
-        if (mounted) setPageLoading(false);
-      }, delay);
-    }
-  };
-
-  loadDashboard();
-
-  return () => {
-    mounted = false;
-  };
-}, []);
-
-
-  const handleCreate = async () => {
-  if (!form.title || !form.category || !form.priority || !form.description) {
-    toast.error("Please fill all fields");
-    return;
-  }
-
-  try {
-    setLoading(true);
-
-    await axios.post(
-      `${API_URL}admin/createticket`,
-      {
-        title: form.title,
-        category: form.category,
-        priority: form.priority,
-        details: form.description,
-      },
-      { withCredentials: true }
-    );
-
-    toast.success("Ticket Created Successfully");
-
-    setCreateTicketOpen(false);
-    setForm({ title: "", category: "", priority: "", description: "" }); // 🔥 AUTO REFRESH
-
-  } catch (error) {
-    toast.error("Failed to create ticket");
-  } finally {
-    setLoading(false);
-  }
+const formatElapsed = (start) => {
+  if (!start) return "—";
+  const diffMs = Math.max(0, Date.now() - new Date(start).getTime());
+  const hrs = Math.floor(diffMs / 3600000);
+  const mins = Math.floor((diffMs % 3600000) / 60000);
+  if (hrs >= 24) return `${Math.floor(hrs / 24)}d ${hrs % 24}h`;
+  return `${hrs}h ${mins}m`;
 };
 
-const handledetails = async(id) =>{
-      const response = await axios.post(`${API_URL}admin/ticketdetail`,{
-            id:id
-           },{withCredentials:true})
-           console.log(response.data.message)
-           setticket(response.data.message)
-           setdetails(true)
-           setactivestatus(response.data.message.status)
-    }
+export default function EmployeeSupport() {
+  const [activeTab, setActiveTab] = useState("myrequests");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All");
+  const [priorityFilter, setPriorityFilter] = useState("All");
 
-// const handleCreateRequest = async () => {
-//   if (!requestForm.type || !requestForm.shortDescription || !requestForm.detailedInfo) {
-//     toast.error("Please fill all fields");
-//     return;
-//   }
+  const [selectedTicketId, setSelectedTicketId] = useState(null);
+  const [commentText, setCommentText] = useState("");
+  const [sendingComment, setSendingComment] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
 
-//   try {
-//     setLoading(true);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [form, setForm] = useState({
+    title: "",
+    category: "Access",
+    priority: "Medium",
+    description: "",
+  });
 
-//     // Mock API call - replace with actual endpoint
-//     await new Promise(resolve => setTimeout(resolve, 1000));
+  const { upsertResourceItem, fetchResource } = useAdminData();
+  const { data, isLoading, isRefreshing, refresh } = useAdminResources([
+    "user",
+    "tickets",
+    "employees",
+  ]);
 
-//     toast.success("Request Created Successfully");
+  const user = data.user || null;
+  const allTickets = Array.isArray(data.tickets) ? data.tickets : [];
+  const employees = Array.isArray(data.employees) ? data.employees : [];
 
-//     setCreateRequestOpen(false);
-//     setRequestForm({ type: "", shortDescription: "", detailedInfo: "" });
+  const myTickets = useMemo(
+    () =>
+      allTickets.filter(
+        (t) =>
+          String(t.raisedby) === String(user?._id) ||
+          String(t.assignedto) === String(user?._id)
+      ),
+    [allTickets, user?._id]
+  );
 
-//     // Add to requests list
-//     const newRequest = {
-//       _id: Date.now().toString(),
-//       title: requestForm.shortDescription,
-//       status: "Pending",
-//       submittedAt: new Date(),
-//       details: requestForm.detailedInfo,
-//       type: requestForm.type
-//     };
-//     setRequests(prev => [newRequest, ...prev]);
+  const scopedList = activeTab === "myrequests" ? myTickets : allTickets;
 
-//   } catch (error) {
-//     toast.error("Failed to create request");
-//   } finally {
-//     setLoading(false);
-//   }
-// };
-
-
-if (pageLoading) {
-  return <PageLoader message="Loading your workspace…" />;
-}
-
-// Filter tickets based on selected filter
-const filteredTickets = ticketFilter === "All" 
-  ? tickets 
-  : tickets.filter(t => {
-      if (ticketFilter === "Open") return t.status === "Open";
-      if (ticketFilter === "In Progress") return t.status === "In Progress";
-      if (ticketFilter === "Resolved") return t.status === "Resolved & Closed";
-      return true;
+  const filteredTickets = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return scopedList.filter((t) => {
+      const matchSearch =
+        !q ||
+        t.title?.toLowerCase().includes(q) ||
+        t.details?.toLowerCase().includes(q) ||
+        t.category?.toLowerCase().includes(q);
+      const matchStatus = statusFilter === "All" || t.status === statusFilter;
+      const matchPrio = priorityFilter === "All" || t.priority === priorityFilter;
+      return matchSearch && matchStatus && matchPrio;
     });
+  }, [scopedList, search, statusFilter, priorityFilter]);
 
-// Filter requests based on selected filter
-const filteredRequests = requestFilter === "All"
-  ? requests
-  : requests.filter(r => {
-      if (requestFilter === "Open") return r?.status === "Open";
-      if (requestFilter === "In Progress") return r?.status === "In Progress";
-      if (requestFilter=== "Resolved") return r?.status === "Resolved & Closed";
-      return true;
-    });
+  const stats = useMemo(
+    () => ({
+      total: scopedList.length,
+      open: scopedList.filter((t) => t.status === "Open").length,
+      inProgress: scopedList.filter((t) => t.status === "In Progress").length,
+      resolved: scopedList.filter((t) => t.status === "Resolved & Closed").length,
+    }),
+    [scopedList]
+  );
 
-if (pageLoading) {
-  return <PageLoader />;
-}
+  const activeTicket = useMemo(
+    () => allTickets.find((t) => String(t._id) === String(selectedTicketId)) || null,
+    [allTickets, selectedTicketId]
+  );
 
-const sendMessage =async() =>{
-        try {
-            const response = await axios.post(`${API_URL}admin/comment`,{
-                comment:comment,
-                id:ticket._id
-            },{withCredentials:true})
-            console.log(response)
-            toast.success("Comment Added Successfully")
-            setactivestatus("In Progress")
-            
-            setComments1(prev => [...prev, comment]);
-
-            setComment("")
-        } catch (error) {
-            toast.error("Error in adding Comments")
-        }
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    if (!form.title.trim() || !form.description.trim()) {
+      notifyError("Please enter ticket title and details");
+      return;
     }
 
-     const handlestatus = async(status)=>{
-        setactivestatus(status)
-        try {
-            const response = await axios.post(`${API_URL}admin/updatestatus`,{
-                id:ticket._id,
-                status:status
-            },{withCredentials:true})
-            console.log(response)
-            toast.success("Status Updated Successfully")
-            window.location.reload()
-
-        } catch (error) {
-            toast.error("Status Cannot be Added Successfully")
-        }
-        
+    try {
+      setCreating(true);
+      const res = await apiClient.post("admin/createticket", {
+        title: form.title.trim(),
+        category: form.category,
+        priority: form.priority,
+        details: form.description.trim(),
+      });
+      const created = extractResponsePayload(res, "message");
+      if (created && created._id) {
+        upsertResourceItem("tickets", created, { prepend: true });
+      } else {
+        await fetchResource("tickets", { force: true, silent: true });
+      }
+      notifySuccess("Support ticket created");
+      setCreateOpen(false);
+      setForm({ title: "", category: "Access", priority: "Medium", description: "" });
+    } catch (err) {
+      notifyError(err, "Failed to create support ticket");
+    } finally {
+      setCreating(false);
     }
+  };
+
+  const handleStatusChange = async (newStatus) => {
+    if (!activeTicket?._id || activeTicket.status === newStatus) return;
+    const prev = { ...activeTicket };
+    try {
+      setUpdatingStatus(true);
+      upsertResourceItem("tickets", { ...activeTicket, status: newStatus });
+      const res = await apiClient.post("admin/updatestatus", {
+        id: activeTicket._id,
+        status: newStatus,
+      });
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("tickets", updated);
+      }
+      notifySuccess(`Ticket marked as ${newStatus}`);
+    } catch (err) {
+      upsertResourceItem("tickets", prev);
+      notifyError(err, "Failed to update ticket status");
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
+  const handleSendComment = async (e) => {
+    e.preventDefault();
+    if (!commentText.trim() || !activeTicket?._id) return;
+    try {
+      setSendingComment(true);
+      const res = await apiClient.post("admin/comment", {
+        id: activeTicket._id,
+        comment: commentText.trim(),
+      });
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("tickets", updated);
+      }
+      setCommentText("");
+      notifySuccess("Reply posted");
+    } catch (err) {
+      notifyError(err, "Failed to post reply");
+    } finally {
+      setSendingComment(false);
+    }
+  };
+
+  const findUserName = (id) =>
+    employees.find((u) => String(u._id) === String(id))?.name || "Unassigned";
 
   return (
-    <>
     <div className={styles.page}>
-      {/* HEADER */}
-        <div className={styles.top}>
-        <div>
-          <h1 className={styles.title}>Hello {user?.name?.split(" ")[0]},</h1>
-
-           {!details && (
-            <div className={styles.tabsContainer}>
-              <button 
-                className={`${styles.mainTab} ${activeTab === "alltickets" ? styles.activeMainTab : ""}`}
-                onClick={() => setActiveTab("alltickets")}
+      <div className={styles.pageInner}>
+        {activeTicket ? (
+          /* TICKET DETAIL VIEW */
+          <div className={styles.detailWrap}>
+            <div className={styles.detailTopBar}>
+              <button
+                type="button"
+                className={styles.backBtn}
+                onClick={() => setSelectedTicketId(null)}
               >
-                All Tickets
+                <ArrowLeft size={16} /> Back to Tickets
               </button>
-              <button 
-                className={`${styles.mainTab} ${activeTab === "myrequests" ? styles.activeMainTab : ""}`}
+
+              <div className={styles.detailStatusControl}>
+                <span>Status</span>
+                <div className={styles.statusSelectBox}>
+                  <AdminSelect
+                    size="sm"
+                    disabled={updatingStatus}
+                    value={activeTicket.status || "Open"}
+                    onChange={handleStatusChange}
+                    options={["Open", "In Progress", "Resolved & Closed"]}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className={styles.detailGrid}>
+              <div className={styles.detailMain}>
+                <div className={styles.detailCard}>
+                  <div className={styles.badgeRow}>
+                    <span className={styles.idPill}>
+                      TKT-{String(activeTicket._id).slice(-5).toUpperCase()}
+                    </span>
+                    <span className={styles.catPill}>{activeTicket.category}</span>
+                    <span
+                      className={`${styles.prioPill} ${
+                        styles[(activeTicket.priority || "medium").toLowerCase()] || ""
+                      }`}
+                    >
+                      {activeTicket.priority || "Medium"} Priority
+                    </span>
+                  </div>
+
+                  <h2 className={styles.detailTitle}>{activeTicket.title}</h2>
+                  <p className={styles.detailMeta}>
+                    Raised by <strong>{findUserName(activeTicket.raisedby)}</strong> ·{" "}
+                    {formatDateTimeShort(activeTicket.raisedon || activeTicket.createdAt)}
+                  </p>
+
+                  <div className={styles.detailBodyBox}>{activeTicket.details}</div>
+                </div>
+
+                <div className={styles.detailCard}>
+                  <h3 className={styles.threadHeading}>
+                    <MessageSquare size={16} /> Discussion Thread (
+                    {activeTicket.comments?.length || 0})
+                  </h3>
+
+                  <div className={styles.commentThread}>
+                    {!activeTicket.comments?.length ? (
+                      <p className={styles.emptyMsg}>
+                        No replies yet. Add context or follow up below.
+                      </p>
+                    ) : (
+                      activeTicket.comments.map((c, idx) => (
+                        <div key={idx} className={styles.commentItem}>
+                          <div className={styles.commentAvatar}>
+                            {getInitials(c.by || "User")}
+                          </div>
+                          <div className={styles.commentContent}>
+                            <div className={styles.commentMeta}>
+                              <strong>{c.by || "Member"}</strong>
+                              <span>{formatDateTimeShort(c.date)}</span>
+                            </div>
+                            <p>{c.text}</p>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <form className={styles.replyForm} onSubmit={handleSendComment}>
+                    <input
+                      type="text"
+                      placeholder="Write a reply to support..."
+                      value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                    />
+                    <button
+                      type="submit"
+                      disabled={sendingComment || !commentText.trim()}
+                    >
+                      <Send size={15} />
+                      {sendingComment ? "Sending..." : "Send"}
+                    </button>
+                  </form>
+                </div>
+              </div>
+
+              <div className={styles.detailSide}>
+                <div className={styles.sideCard}>
+                  <h4>Assignment &amp; Metadata</h4>
+                  <div className={styles.metaRow}>
+                    <span>Assigned To</span>
+                    <strong>{findUserName(activeTicket.assignedto)}</strong>
+                  </div>
+                  <div className={styles.metaRow}>
+                    <span>Category</span>
+                    <strong>{activeTicket.category}</strong>
+                  </div>
+                  <div className={styles.metaRow}>
+                    <span>Priority</span>
+                    <strong>{activeTicket.priority}</strong>
+                  </div>
+                  <div className={styles.metaRow}>
+                    <span>Opened</span>
+                    <strong>
+                      {formatDateShort(activeTicket.raisedon || activeTicket.createdAt)}
+                    </strong>
+                  </div>
+                  <div className={styles.metaRow}>
+                    <span>Elapsed</span>
+                    <strong>
+                      {formatElapsed(activeTicket.raisedon || activeTicket.createdAt)}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* LIST VIEW */
+          <>
+            <div className={styles.top}>
+              <div>
+                <h1 className={styles.title}>Support &amp; Service Desk</h1>
+                <p className={styles.subtitle}>
+                  Raise IT, access, payroll, or equipment requests and track resolution
+                </p>
+              </div>
+
+              <div className={styles.topActions}>
+                <button
+                  type="button"
+                  className={styles.refreshBtn}
+                  onClick={refresh}
+                  disabled={isRefreshing}
+                >
+                  <RefreshCw size={15} className={isRefreshing ? styles.spin : ""} />
+                  <span className={styles.hideMobile}>
+                    {isRefreshing ? "Syncing..." : "Refresh"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.createBtn}
+                  onClick={() => setCreateOpen(true)}
+                >
+                  <Plus size={16} /> Create Ticket
+                </button>
+              </div>
+            </div>
+
+            <div className={styles.tabsBar}>
+              <button
+                type="button"
+                className={activeTab === "myrequests" ? styles.activeMainTab : styles.mainTab}
                 onClick={() => setActiveTab("myrequests")}
               >
-                My Requests
+                My Tickets &amp; Requests ({myTickets.length})
               </button>
-            </div>
-           )}
-        </div>
-
-        <button className={styles.createBtn} onClick={()=>{
-          if(activeTab === "alltickets") {
-            setCreateTicketOpen(true)
-          } else {
-           setCreateTicketOpen(true)
-          }
-        }}>
-          <Plus size={16}  />
-          {activeTab === "alltickets" ? "Create Ticket" : "Create Ticket"}
-        </button>
-      </div>
-
-      {/* TICKETS/REQUESTS */}
-      <div className={styles.list}>
-        {!details && activeTab === "alltickets" && (
-          <>
-            {/* Filter Buttons for Tickets */}
-            <div className={styles.filterRow}>
-              <button 
-                className={`${styles.filterBtn} ${ticketFilter === "All" ? styles.activeFilter : ""}`}
-                onClick={() => setTicketFilter("All")}
-              >
-                All
-              </button>
-              <button 
-                className={`${styles.filterBtn} ${ticketFilter === "Open" ? styles.activeFilter : ""}`}
-                onClick={() => setTicketFilter("Open")}
-              >
-                Open
-              </button>
-              <button 
-                className={`${styles.filterBtn} ${ticketFilter === "In Progress" ? styles.activeFilter : ""}`}
-                onClick={() => setTicketFilter("In Progress")}
-              >
-                In Progress
-              </button>
-              <button 
-                className={`${styles.filterBtn} ${ticketFilter === "Resolved" ? styles.activeFilter : ""}`}
-                onClick={() => setTicketFilter("Resolved")}
-              >
-                Resolved
-              </button>
-            </div>
-
-            {/* Stats Cards for All Tickets */}
-            <div className={styles.statsGrid}>
-              <div className={`${styles.statCard} ${styles.openCard}`}>
-                <div className={styles.statNumber}>{tickets.filter(t => t.status === "Open").length}</div>
-                <div className={styles.statLabel}>Open</div>
-                {/* <div className={styles.statIconBox}>
-                  <MessageSquare size={24} />
-                </div> */}
-              </div>
-
-              <div className={`${styles.statCard} ${styles.waitingCard}`}>
-                <div className={styles.statNumber}>{tickets.filter(t => t.status === "In Progress").length}</div>
-                <div className={styles.statLabel}>Waiting</div>
-                {/* <div className={styles.statIconBox}>
-                  <Clock size={24} />
-                </div> */}
-              </div>
-
-              <div className={`${styles.statCard} ${styles.activeCard}`}>
-                <div className={styles.statNumber}>{tickets.filter(t => t.status === "Active").length}</div>
-                <div className={styles.statLabel}>Active</div>
-                {/* <div className={styles.statIconBox}>
-                  <Pencil size={24} />
-                </div> */}
-              </div>
-
-              <div className={`${styles.statCard} ${styles.resolvedCard}`}>
-                <div className={styles.statNumber}>{tickets.filter(t => t.status === "Resolved & Closed").length}</div>
-                <div className={styles.statLabel}>Resolved</div>
-                {/* <div className={styles.statIconBox}>
-                  <CheckCircle size={24} />
-                </div> */}
-              </div>
-            </div>
-
-            {/* Tickets Table */}
-            <div className={styles.tableContainer}>
-              <div className={styles.tableHeader}>
-                <div className={styles.colTitle}>Title</div>
-                <div className={styles.colStatus}>Status</div>
-                <div className={styles.colPriority}>Priority</div>
-                <div className={styles.colAssignee}>Assignee</div>
-                <div className={styles.colSLA}>SLA</div>
-              </div>
-
-              {filteredTickets.map((t, index) => (
-                <div className={styles.tableRow} key={index} onClick={() => handledetails(t._id)}>
-                  <div className={styles.colTitle}>
-                    <div>
-                      <div className={styles.ticketTitle}>{t?.title}</div>
-                      <div className={styles.ticketDetails}>Details... <span className={styles.chatBadge}>Chat</span></div>
-                    </div>
-                  </div>
-
-                  <div className={styles.colStatus}>
-                    <span className={`${styles.statusBadge} ${
-                      t.status === "Open" ? styles.statusOpen :
-                      t.status === "In Progress" ? styles.statusProgress :
-                      t.status === "Resolved & Closed" ? styles.statusResolved :
-                      styles.statusOpen
-                    }`}>
-                      {t.status === "In Progress" ? "● In Progress" : 
-                       t.status === "Resolved & Closed" ? "● Resolved" : 
-                       "● Open"}
-                    </span>
-                  </div>
-
-                  <div className={styles.colPriority}>
-                    <span className={`${styles.priorityBadge} ${
-                      t.priority === "High" ? styles.priorityHigh :
-                      t.priority === "Medium" ? styles.priorityMedium :
-                      styles.priorityLow
-                    }`}>
-                      {t.priority}
-                    </span>
-                  </div>
-
-                  <div className={styles.colAssignee}>
-                    {alluser.find(u => u._id === t.assignedto)?.name || "Unassigned"}
-                  </div>
-
-                  <div className={styles.colSLA}>
-                    0h 55m
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-
-        {!details && activeTab === "myrequests" && (
-          <>
-            {/* Filter Buttons for Requests */}
-            <div className={styles.filterRow}>
-              <button 
-                className={`${styles.filterBtn} ${requestFilter === "All" ? styles.activeFilter : ""}`}
-                onClick={() => setRequestFilter("All")}
-              >
-                All
-              </button>
-              <button 
-                className={`${styles.filterBtn} ${requestFilter === "Open" ? styles.activeFilter : ""}`}
-                onClick={() => setRequestFilter("Open")}
-              >
-                Open
-              </button>
-              <button 
-                className={`${styles.filterBtn} ${requestFilter === "Waiting" ? styles.activeFilter : ""}`}
-                onClick={() => setRequestFilter("In Progress")}
-              >
-                In Progress
-              </button>
-              <button 
-                className={`${styles.filterBtn} ${requestFilter === "Active" ? styles.activeFilter : ""}`}
-                onClick={() => setRequestFilter("Resolved & Closed")}
-              >
-                Resolved
-              </button>
-              {/* <button 
-                className={`${styles.filterBtn} ${requestFilter === "Review" ? styles.activeFilter : ""}`}
-                onClick={() => setRequestFilter("Review")}
-              >
-                Review
-              </button> */}
-            </div>
-
-            {/* Stats Cards for My Requests */}
-            <div className={styles.statsGrid}>
-              <div className={`${styles.statCard} ${styles.openCard}`}>
-                <div className={styles.statNumber}>{requests.filter(r => r.status === "Open").length}</div>
-                <div className={styles.statLabel}>Open</div>
-                {/* <div className={styles.statIconBox}>
-                  <MessageSquare size={24} />
-                </div> */}
-              </div>
-
-              <div className={`${styles.statCard} ${styles.waitingCard}`}>
-                <div className={styles.statNumber}>{requests.filter(r => r.status === "In Review").length}</div>
-                <div className={styles.statLabel}>In Progress</div>
-                {/* <div className={styles.statIconBox}>
-                  <Clock size={24} />
-                </div> */}
-              </div>
-
-              {/* <div className={`${styles.statCard} ${styles.activeCard}`}>
-                <div className={styles.statNumber}>{requests.filter(r => r.status === "Pending").length}</div>
-                <div className={styles.statLabel}>Resolved</div>
-                <div className={styles.statIconBox}>
-                  <Pencil size={24} />
-                </div>
-              </div> */}
-
-              <div className={`${styles.statCard} ${styles.resolvedCard}`}>
-                <div className={styles.statNumber}>{requests.filter(r => r.status === "Approved").length}</div>
-                <div className={styles.statLabel}>Resolved</div>
-                {/* <div className={styles.statIconBox}>
-                  <CheckCircle size={24} />
-                </div> */}
-              </div>
-            </div>
-
-            {/* Requests Table */}
-            <div className={styles.tableContainer}>
-              <div className={styles.tableHeader}>
-                <div className={styles.colTitle}>Title</div>
-                <div className={styles.colStatus}>Status</div>
-                <div className={styles.colPriority}>Priority</div>
-                <div className={styles.colAssignee}>Assignee</div>
-                <div className={styles.colSLA}>SLA</div>
-              </div>
-
-               {filteredRequests.map((t, index) => (
-                <div className={styles.tableRow} key={index} onClick={() => handledetails(t._id)}>
-                  <div className={styles.colTitle}>
-                    <div>
-                      <div className={styles.ticketTitle}>{t?.title}</div>
-                      <div className={styles.ticketDetails}>Details... <span className={styles.chatBadge}>Chat</span></div>
-                    </div>
-                  </div>
-
-                  <div className={styles.colStatus}>
-                    <span className={`${styles.statusBadge} ${
-                      t.status === "Open" ? styles.statusOpen :
-                      t.status === "In Progress" ? styles.statusProgress :
-                      t.status === "Resolved & Closed" ? styles.statusResolved :
-                      styles.statusOpen
-                    }`}>
-                      {t.status === "In Progress" ? "● In Progress" : 
-                       t.status === "Resolved & Closed" ? "● Resolved" : 
-                       "● Open"}
-                    </span>
-                  </div>
-
-                  <div className={styles.colPriority}>
-                    <span className={`${styles.priorityBadge} ${
-                      t.priority === "High" ? styles.priorityHigh :
-                      t.priority === "Medium" ? styles.priorityMedium :
-                      styles.priorityLow
-                    }`}>
-                      {t.priority}
-                    </span>
-                  </div>
-
-                  <div className={styles.colAssignee}>
-                    {alluser.find(u => u._id === t.assignedto)?.name || "Unassigned"}
-                  </div>
-
-                  <div className={styles.colSLA}>
-                    0h 55m
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-
-        {details && (
-             <div className={styles.detailWrapper}>
-
-  {/* BACK BUTTON */}
-  <button className={styles.backBtn} onClick={() => setdetails(false)}>
-    ← Back to Tickets
-  </button>
-
-  <div className={styles.detailGrid}>
-    
-    {/* LEFT MAIN SECTION */}
-    <div className={styles.detailLeft}>
-
-      {/* TITLE CARD */}
-      <div className={styles.detailCard}>
-        <div className={styles.detailTopRow}>
-          <span className={styles.detailId}>TKT-{ticket?.ticketno || "001"}</span>
-
-          <span className={`${styles.tag} ${styles[`priority_${ticket.priority}`]}`}>
-            {ticket.priority}
-          </span>
-
-          <span className={`${styles.tag} ${styles[`category_${ticket.category}`]}`}>
-            {ticket.category}
-          </span>
-        </div>
-
-        <div className={styles.detailTitle}>{ticket.title}</div>
-
-        <div className={styles.detailMeta}>
-          Created by <b>{alluser.find(u => u._id === ticket.raisedby)?.name || "Unknown"}</b>
-          • {new Date(ticket.raisedon).toLocaleString("en-IN")}
-        </div>
-
-        <div className={styles.detailDescriptionBox}>
-          {ticket.details}
-        </div>
-
-        {/* ATTACHMENTS */}
-        <div className={styles.attachmentTitle}>Attachments</div>
-        <div className={styles.attachmentBox}>
-          {ticket.attachments?.length > 0 ? (
-            ticket.attachments.map((f, i) => (
-              <div key={i} className={styles.attachmentItem}>
-                📎 {f}
-              </div>
-            ))
-          ) : (
-            <div className={styles.noAttachment}>No attachments</div>
-          )}
-        </div>
-
-      </div>
-
-      {/* DISCUSSION THREAD */}
-      <div className={styles.detailCard}>
-
-        <div className={styles.discussionTitle}>Discussion Thread</div>
-
-        {ticket.comments?.map((c, i) => {
-          return (
-            <div key={i} className={styles.commentRow}>
-              <div className={styles.commentAvatar}>👤</div>
-              
-              <div>
-                <div className={styles.commentMeta}>
-                  <b>{c?.by || "User"}</b> • {new Date(c?.date).toLocaleString("en-IN")}
-                </div>
-
-                <div className={styles.commentBubble}>{c.text?c.text:comments1}</div>
-              </div>
-            </div>
-          );
-        })}
-
-        {/* COMMENT INPUT */}
-        <div className={styles.commentInputRow}>
-          <div className={styles.commentAvatarLarge}>👤</div>
-          <input className={styles.commentInput} placeholder="Add a comment..." value={comment} onChange={(e)=>{setComment(e.target.value)}}/>
-          <button className={styles.commentSend} onClick={sendMessage}>Send</button>
-        </div>
-      </div>
-
-    </div>
-
-    {/* RIGHT SIDE SECTION */}
-    <div className={styles.detailRight}>
-
-      {/* STATUS BOX */}
-      <div className={styles.sideCard1}>
-        <div className={styles.sideTitle}>Status</div>
-        
-        <div className={styles.statusList}>
-            {activestatus === "Open" ?(
-           <div className={`${styles.statusOption} ${activestatus === "Open" ? styles.activeStatus : styles.openStatus}`} onClick={()=>{handlestatus("Open")}}>
-            Open
-          </div>
-        ):(
-            activestatus === "In Progress" ? (
-               <div className={`${styles.statusOption} ${activestatus === "In Progress" ? styles.activeStatus : styles.progressStatus}`} onClick={()=>{handlestatus("In Progress")}}>
-            In Progress
-          </div>
-            ):(
-                <div className={`${styles.statusOption} ${activestatus === "Resolved & Closed" ? styles.activeStatus : styles.resolvedStatus}`} onClick={()=>{handlestatus("Resolved & Closed")}}>
-            Resolved
-          </div>
-            )
-        )}
-          
-          
-         
-        </div>
-      </div>
-
-      {/* ASSIGNMENT BOX */}
-      <div className={styles.sideCard}>
-        <div className={styles.sideTitle}>Assignment </div>
-
-        <div className={styles.sideSubtitle}>Assigned To</div>
-        <div className={styles.sideValue}>
-          {alluser.find(u => u._id === ticket.assignedto)?.name || "Not Assigned"}
-        </div>
-
-        <div className={styles.sideSubtitle}>Role</div>
-        <div className={styles.sideValue}>
-           {
-    (() => {
-      const usr = alluser.find(u => u._id === ticket.assignedto);
-      if (!usr) return "Not Assigned";
-      return usr?.designation?.name || "Unknown Role";
-    })()
-  }
-        </div>
-      </div>
-
-      {/* DETAILS BOX */}
-      <div className={styles.sideCard}>
-        <div className={styles.sideTitle}>Details</div>
-
-        <div className={styles.sideSubtitle}>Category</div>
-        <div className={styles.sideValue}>{ticket.category}</div>
-
-        <div className={styles.sideSubtitle}>Priority</div>
-        <div className={styles.sideValue}>{ticket.priority}</div>
-
-        <div className={styles.sideSubtitle}>Created</div>
-        <div className={styles.sideValue}>
-          {new Date(ticket.raisedon).toLocaleString("en-IN")}
-        </div>
-
-        <div className={styles.sideSubtitle}>Last Updated</div>
-        <div className={styles.sideValue}>
-          {new Date(ticket.updatedAt).toLocaleString("en-IN")}
-        </div>
-
-      </div>
-
-    </div>
-
-  </div>
-            </div>
-        )}
-        
-      </div>
-    </div>
-
-    {createTicketOpen && (
-      <div className={styles.overlay}>
-          <div className={styles.modal}>
-    
-            {/* HEADER */}
-            <div className={styles.header}>
-              <div>
-                <h3>Create New Ticket</h3>
-                <p>Submit a support request</p>
-              </div>
-              <button className={styles.closeBtn} onClick={()=>{setCreateTicketOpen(false)}}>✕</button>
-            </div>
-    
-            {/* TITLE */}
-            <label className={styles.label}>Ticket Title *</label>
-            <input
-              className={styles.input}
-              placeholder="Brief description of your issue"
-              value={form.title}
-              onChange={(e) => setForm({ ...form, title: e.target.value })}
-            />
-    
-            {/* CATEGORY */}
-            <label className={styles.label}>Category *</label>
-    <div className={styles.optionRow}>
-      {[
-        { name: "Access", color: "#7C3AED" },
-        { name: "Payroll", color: "#10B981" },
-        { name: "Hardware", color: "#F97316" },
-        { name: "Software", color: "#3B82F6" },
-        { name: "Bug", color: "#EF4444" },
-      ].map((c) => (
-        <button
-          key={c.name}
-          className={`${styles.optionBtn} ${
-            form.category === c.name ? styles.active : ""
-          }`}
-          onClick={() => setForm({ ...form, category: c.name })}
-        >
-          <span
-            className={styles.dot}
-            style={{ backgroundColor: c.color }}
-          />
-          {c.name}
-        </button>
-      ))}
-    </div>
-    
-    
-            {/* PRIORITY */}
-            <label className={styles.label}>Priority *</label>
-            <div className={styles.optionRow}>
-              {["Low", "Medium", "High"].map((p) => (
-                <button
-                  key={p}
-                  className={`${styles.optionBtn} ${
-                    form.priority === p ? styles.active : ""
-                  }`}
-                  onClick={() => setForm({ ...form, priority: p })}
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
-    
-            {/* DESCRIPTION */}
-            <label className={styles.label}>Description *</label>
-            <textarea
-              className={styles.textarea}
-              placeholder="Please provide detailed information about your issue..."
-              value={form.description}
-              onChange={(e) =>
-                setForm({ ...form, description: e.target.value })
-              }
-            />
-    
-            {/* ACTIONS */}
-            <div className={styles.actions}>
               <button
-                className={styles.primaryBtn}
-                onClick={handleCreate}
-                disabled={loading}
+                type="button"
+                className={activeTab === "alltickets" ? styles.activeMainTab : styles.mainTab}
+                onClick={() => setActiveTab("alltickets")}
               >
-                {loading ? "Creating..." : "Create Ticket"}
+                All Workspace Tickets ({allTickets.length})
               </button>
-              <button className={styles.cancelBtn} onClick={()=>setCreateTicketOpen(false)}>
+            </div>
+
+            {isLoading ? (
+              <div className={styles.skeletonStack}>
+                <KpiRowSkeleton count={4} />
+                <TableSkeleton rows={5} cols={5} />
+              </div>
+            ) : (
+              <>
+                <div className={styles.statsGrid}>
+                  <div className={styles.statCard}>
+                    <span>Total Tickets</span>
+                    <strong>{stats.total}</strong>
+                  </div>
+                  <div className={styles.statCard}>
+                    <span>Open</span>
+                    <strong style={{ color: "#fbbf24" }}>{stats.open}</strong>
+                  </div>
+                  <div className={styles.statCard}>
+                    <span>In Progress</span>
+                    <strong style={{ color: "#818cf8" }}>{stats.inProgress}</strong>
+                  </div>
+                  <div className={styles.statCard}>
+                    <span>Resolved &amp; Closed</span>
+                    <strong style={{ color: "#34d399" }}>{stats.resolved}</strong>
+                  </div>
+                </div>
+
+                <div className={styles.panel}>
+                  <div className={styles.toolbar}>
+                    <div className={styles.searchBox}>
+                      <Search size={16} />
+                      <input
+                        type="text"
+                        placeholder="Search tickets by subject, category, or description..."
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                      />
+                    </div>
+
+                    <div className={styles.filterGroup}>
+                      <div className={styles.filterSlot}>
+                        <AdminSelect
+                          size="sm"
+                          value={statusFilter}
+                          onChange={setStatusFilter}
+                          options={[
+                            { label: "All Statuses", value: "All" },
+                            "Open",
+                            "In Progress",
+                            "Resolved & Closed",
+                          ]}
+                        />
+                      </div>
+                      <div className={styles.filterSlot}>
+                        <AdminSelect
+                          size="sm"
+                          value={priorityFilter}
+                          onChange={setPriorityFilter}
+                          options={[
+                            { label: "All Priorities", value: "All" },
+                            "Low",
+                            "Medium",
+                            "High",
+                            "Urgent",
+                          ]}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {!filteredTickets.length ? (
+                    <div className={styles.emptyMsg}>
+                      No support tickets match your current filters.
+                    </div>
+                  ) : (
+                    <>
+                      <div className={styles.desktopTableWrap}>
+                        <table className={styles.table}>
+                          <thead>
+                            <tr>
+                              <th>Ticket</th>
+                              <th>Category</th>
+                              <th>Status</th>
+                              <th>Priority</th>
+                              <th>Assignee</th>
+                              <th>Elapsed</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredTickets.map((t) => (
+                              <tr
+                                key={t._id}
+                                onClick={() => setSelectedTicketId(t._id)}
+                              >
+                                <td>
+                                  <strong>{t.title}</strong>
+                                  <span className={styles.rowSub}>{t.details}</span>
+                                </td>
+                                <td>
+                                  <span className={styles.catPill}>{t.category}</span>
+                                </td>
+                                <td>
+                                  <span
+                                    className={`${styles.statusBadge} ${
+                                      t.status === "Resolved & Closed"
+                                        ? styles.statusDone
+                                        : t.status === "In Progress"
+                                        ? styles.statusProgress
+                                        : styles.statusOpen
+                                    }`}
+                                  >
+                                    {t.status}
+                                  </span>
+                                </td>
+                                <td>
+                                  <span
+                                    className={`${styles.prioPill} ${
+                                      styles[(t.priority || "medium").toLowerCase()] || ""
+                                    }`}
+                                  >
+                                    {t.priority}
+                                  </span>
+                                </td>
+                                <td>{findUserName(t.assignedto)}</td>
+                                <td>
+                                  <span className={styles.elapsedText}>
+                                    {t.status === "Resolved & Closed" ? (
+                                      <CheckCircle2 size={13} color="#34d399" />
+                                    ) : (
+                                      <Clock size={13} color="#94a3b8" />
+                                    )}{" "}
+                                    {formatElapsed(t.raisedon || t.createdAt)}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className={styles.mobileCards}>
+                        {filteredTickets.map((t) => (
+                          <div
+                            key={t._id}
+                            className={styles.mobileCard}
+                            onClick={() => setSelectedTicketId(t._id)}
+                          >
+                            <div className={styles.mobileCardTop}>
+                              <span className={styles.catPill}>{t.category}</span>
+                              <span
+                                className={`${styles.prioPill} ${
+                                  styles[(t.priority || "medium").toLowerCase()] || ""
+                                }`}
+                              >
+                                {t.priority}
+                              </span>
+                            </div>
+                            <strong>{t.title}</strong>
+                            <p>{t.details}</p>
+                            <div className={styles.mobileCardFoot}>
+                              <span>{t.status}</span>
+                              <small>{formatElapsed(t.raisedon || t.createdAt)}</small>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* CREATE TICKET OVERLAY */}
+      {createOpen && (
+        <div
+          className={styles.overlay}
+          onClick={() => !creating && setCreateOpen(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            className={styles.modal}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleCreate}
+          >
+            <div className={styles.modalHead}>
+              <div className={styles.modalTitleGroup}>
+                <div className={styles.modalIconBadge}>
+                  <TicketIcon size={18} />
+                </div>
+                <div>
+                  <h3>Create Support Ticket</h3>
+                  <p>Route your access, IT, hardware, or payroll issue to the support team</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className={styles.modalCloseBtn}
+                onClick={() => !creating && setCreateOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className={styles.field}>
+              <label>Ticket Title *</label>
+              <input
+                type="text"
+                placeholder="e.g. Need production repo / Figma editor access"
+                value={form.title}
+                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                required
+              />
+            </div>
+
+            <div className={styles.twoCol}>
+              <div className={styles.field}>
+                <label>Category *</label>
+                <AdminSelect
+                  value={form.category}
+                  onChange={(val) => setForm({ ...form, category: val })}
+                  options={["Access", "Payroll", "Hardware", "Software", "Bug"]}
+                />
+              </div>
+
+              <div className={styles.field}>
+                <label>Priority *</label>
+                <AdminSelect
+                  value={form.priority}
+                  onChange={(val) => setForm({ ...form, priority: val })}
+                  options={["Low", "Medium", "High", "Urgent"]}
+                />
+              </div>
+            </div>
+
+            <div className={styles.field}>
+              <label>Detailed Description *</label>
+              <textarea
+                rows={4}
+                placeholder="Describe steps, impact, or requested permissions..."
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                required
+              />
+            </div>
+
+            <div className={styles.modalFooter}>
+              <button
+                type="button"
+                className={styles.cancelBtn}
+                onClick={() => setCreateOpen(false)}
+                disabled={creating}
+              >
                 Cancel
               </button>
+              <button type="submit" className={styles.submitBtn} disabled={creating}>
+                {creating ? "Creating..." : "Submit Ticket"}
+              </button>
             </div>
-    
-          </div>
+          </form>
         </div>
-    )}
-
-    {/* Create Request Modal */}
-    {createRequestOpen && (
-      <div className={styles.overlay}>
-        <div className={styles.modal}>
-  
-          {/* HEADER */}
-          <div className={styles.header}>
-            <div>
-              <h3>Create Request</h3>
-            </div>
-            <button className={styles.closeBtn} onClick={()=>{setCreateRequestOpen(false)}}>✕</button>
-          </div>
-  
-          {/* REQUEST TYPE */}
-          <label className={styles.label}>Request Type *</label>
-          <select
-            className={styles.input}
-            value={requestForm.type}
-            onChange={(e) => setRequestForm({ ...requestForm, type: e.target.value })}
-          >
-            <option value="">Select request type</option>
-            <option value="Leave Request">Leave Request</option>
-            <option value="Task Extension">Task Extension Request</option>
-            <option value="Resource Access">Resource Access Request</option>
-            <option value="Equipment">Equipment Request</option>
-            <option value="Training">Training Request</option>
-            <option value="Other">Other</option>
-          </select>
-  
-          {/* SHORT DESCRIPTION */}
-          <label className={styles.label}>Short Description *</label>
-          <input
-            className={styles.input}
-            placeholder="Enter..."
-            value={requestForm.shortDescription}
-            onChange={(e) => setRequestForm({ ...requestForm, shortDescription: e.target.value })}
-          />
-  
-          {/* DETAILED INFORMATION */}
-          <label className={styles.label}>Detailed Information *</label>
-          <textarea
-            className={styles.textarea}
-            placeholder="Enter..."
-            value={requestForm.detailedInfo}
-            onChange={(e) =>
-              setRequestForm({ ...requestForm, detailedInfo: e.target.value })
-            }
-          />
-  
-          {/* ACTIONS */}
-          <div className={styles.actions}>
-            <button
-              className={styles.primaryBtn}
-              onClick={handleCreate}
-              disabled={loading}
-            >
-              {loading ? "Submitting..." : "Submit Request"}
-            </button>
-            <button className={styles.cancelBtn} onClick={()=>setCreateRequestOpen(false)}>
-              Cancel
-            </button>
-          </div>
-  
-        </div>
-      </div>
-    )}
-
-    </>
+      )}
+    </div>
   );
 }

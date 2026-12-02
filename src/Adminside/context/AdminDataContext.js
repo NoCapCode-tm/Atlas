@@ -16,6 +16,8 @@ const ENDPOINT_CONFIG = {
   sla: { url: "admin/getsla", key: "message", ttl: 60000, defaultValue: [] },
   scores: { url: "admin/getscores", key: "message", ttl: 60000, defaultValue: [] },
   exports: { url: "admin/exports", key: null, ttl: 20000, defaultValue: [] },
+  subtasks: { url: "employee/getsubtask", key: "message", ttl: 45000, defaultValue: [] },
+  events: { url: "employee/events", key: "data", ttl: 30000, defaultValue: [] },
 };
 
 const AdminDataContext = createContext(null);

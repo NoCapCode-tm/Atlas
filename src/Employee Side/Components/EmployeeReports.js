@@ -1,519 +1,342 @@
-import React from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import styles from "../CSS/DailyReports.module.css";
-import { useEffect, useState } from "react";
-import axios from "axios";
 import dayjs from "dayjs";
-import { API_URL } from "../../config";
-
 import {
-  Clock,
-  Plus,
-  FileText,
-  CheckCircle,
   AlertCircle,
-  Clock1,
+  CheckCircle2,
+  Clock,
+  FileText,
+  Plus,
+  RefreshCw,
   Send,
-  X
 } from "lucide-react";
-import { toast } from "react-toastify";
+import DailyReportModal from "./DailyReportModal";
+import { KpiRowSkeleton, TableSkeleton } from "../../Adminside/Components/AdminSkeleton";
+import { useAdminResources } from "../../Adminside/context/AdminDataContext";
+import { formatDateShort } from "../../Adminside/utils/apiClient";
 
 export default function DailyReports() {
-  const [reports, setReports] = useState([]);
-  const[user,setUser]=useState(null)
-const [loading, setLoading] = useState(true);
-const[overlay,setOverlay]=useState(false)
-const [tasks, setTasks] = useState([])
-const [summary, setSummary] = useState("");
-const [newTaskInput, setNewTaskInput] = useState("");
-const [submitting, setSubmitting] = useState(false);
-const [timeLeft, setTimeLeft] = useState("");
-const [progress, setProgress] = useState(0);
-const [showTaskDropdown, setShowTaskDropdown] = useState(false);
-const [selectedTasks, setSelectedTasks] = useState([]);
-const [allTasks, setAllTasks] = useState([]);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [timeLeft, setTimeLeft] = useState("00:00:00");
+  const [progress, setProgress] = useState(0);
 
-
-
-
-
-useEffect(() => {
-  let mounted = true;
-
-  const loadDashboard = async () => {
-    setLoading(true);
-    const startTime = Date.now();
-
-    try {
-      const [
-        userRes,
-        taskRes,
-      ] = await Promise.all([
-        axios.get(`${API_URL}admin/getuser`, { withCredentials: true }),
-        axios.get(`${API_URL}admin/getalltask`),
-      ]);
-
-      if (!mounted) return;
-
-      setUser(userRes.data.message);
-      const today = dayjs().startOf("day");
-
-const todaysTasks = taskRes.data.message.filter((task) => {
-  return (
-    task.assignedto === userRes.data.message._id &&
-    dayjs(task.dueAt).isSame(today, "day")
-  );
-});
-
-setTasks(
-  todaysTasks.map(task => ({
-    id: task._id,
-    text: task.title || task.name,
-    done: task.status === "Completed"
-  }))
-);
-const allUserTasks = taskRes.data.message.filter(
-  t => t.assignedto === userRes.data.message._id
-);
-setAllTasks(allUserTasks);
-
-
-
-    } catch (err) {
-      toast.error("Failed to load dashboard");
-    } finally {
-      const elapsed = Date.now() - startTime;
-      const delay = Math.max(800 - elapsed, 0);
-
-      setTimeout(() => {
-        if (mounted) setLoading(false);
-      }, delay);
-    }
-  };
-
-  loadDashboard();
-
-  return () => {
-    mounted = false;
-  };
-}, []);
-const buildRelatedTasks = () => {
-  return completedTasks.map(t => t.id);
-};
-
-
-const completedTasks = [
-  ...tasks.filter(t => t.done),
-  ...selectedTasks
-];
-
-const completed = completedTasks.length;
-
-      
-
-useEffect(() => {
-  if (!user?._id) return;
-
-  const fetchReports = async () => {
-    try {
-      const res = await axios.get(
-        `${API_URL}admin/getreports`,
-        { withCredentials: true }
-      );
-
-      const userReports = res.data.message.filter(
-        (r) => r.user === user._id
-      );
-
-      const last7Days = [...Array(7)].map((_, i) =>
-        dayjs().subtract(i, "day").startOf("day")
-      );
-
-      const formatted = last7Days.map((day) => {
-        const found = userReports.find((r) =>
-          dayjs(r.date).isSame(day, "day")
-        );
-
-        if (!found) {
-          return {
-            date: day,
-            status: "missed",
-          };
-        }
-
-        return {
-          ...found,
-          date: day,
-          status: day.isSame(dayjs(), "day")
-            ? "draft"
-            : "submitted",
-        };
-      });
-
-      setReports(formatted);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  fetchReports();
-}, [user]);
-
-const formatDate = (date) => {
-  if (dayjs(date).isSame(dayjs(), "day")) return "Today";
-  if (dayjs(date).isSame(dayjs().subtract(1, "day"), "day"))
-    return "Yesterday";
-  return dayjs(date).format("ddd, MMM DD");
-};
-
-//overlay
-
-const handleAddExtraTask = () => {
-  if (!newTaskInput.trim()) return;
-
-  setSelectedTasks(prev => [
-    ...prev,
-    { id: `extra-${Date.now()}`, text: newTaskInput.trim() }
+  const { data, isLoading, isRefreshing, refresh } = useAdminResources([
+    "user",
+    "tasks",
+    "reports",
   ]);
 
-  setNewTaskInput("");
-};
+  const user = data.user || null;
+  const allTasks = Array.isArray(data.tasks) ? data.tasks : [];
+  const allReports = Array.isArray(data.reports) ? data.reports : [];
 
-const handleSubmitReport = async () => {
-
-  try {
-    setSubmitting(true);
-     console.log(summary)
-    await axios.post(
-      `${API_URL}employee/submitreport`,
-      {
-        user: user._id,
-        summary:summary,
-        relatedtasks: buildRelatedTasks(),
-      },
-      { withCredentials: true }
-    );
-
-    toast.success("Daily report submitted");
-
-    setOverlay(false);
-    setSummary("");
-    setNewTaskInput("");
-    setSelectedTasks([]);
-    window.location.reload()
-
-  } catch (err) {
-    toast.error("Failed to submit report");
-  } finally {
-    setSubmitting(false);
-  }
-};
-
-//timer working
-const getNextDeadline = () => {
-  const now = dayjs();
-  let deadline = dayjs().startOf("day").add(1, "day");
-
-  if (now.isAfter(deadline)) {
-    deadline = deadline.add(1, "day");
-  }
-
-  return deadline;
-};
-
-
-const today = new Date();
-  const currentDay = today.toLocaleDateString('en-US', { weekday: 'long' });
-  const currentDate = today.toLocaleDateString('en-GB', { 
-    day: 'numeric', 
-    month: 'long', 
-    year: 'numeric' 
-  });
-
-
-
-useEffect(() => {
-  const deadline = getNextDeadline();
-  const totalDuration = 24 * 60 * 60 * 1000; // 24 hours
-
-  const interval = setInterval(() => {
-    const now = dayjs();
-    const diff = deadline.diff(now);
-
-    if (diff <= 0) {
-      setTimeLeft("00:00:00");
-      setProgress(100);
-      return;
-    }
-
-    const hours = Math.floor(diff / (1000 * 60 * 60));
-    const minutes = Math.floor((diff / (1000 * 60)) % 60);
-    const seconds = Math.floor((diff / 1000) % 60);
-
-    setTimeLeft(
-      `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`
-    );
-
-    const elapsed = totalDuration - diff;
-    const percent = Math.min((elapsed / totalDuration) * 100, 100);
-    setProgress(percent);
-  }, 1000);
-
-  return () => clearInterval(interval);
-}, []);
-
-
-
-
-  return (
-    <>
-    <div className={styles.page}>
-      {/* HEADER */}
-      <div className={styles.header}>
-        <div>
-          <h1>Daily Reports</h1>
-          <p>Manage your daily tasks and submissions.</p>
-        </div>
-
-        <div className={styles.dateBox}>
-          <span>{currentDay}</span>
-          <small>{currentDate}</small>
-        </div>
-      </div>
-
-      {/* TOP CARDS */}
-      <div className={styles.topGrid}>
-       <div className={styles.deadlineCard}>
-  <div className={styles.deadlineLeft}>
-    <div className={styles.iconCircle}>
-      <Clock size={22} />
-    </div>
-
-    <div className={styles.deadlineText}>
-      <h4>Daily Report Deadline</h4>
-      <p>Submissions close at 12:00 PM</p>
-    </div>
-  </div>
-
-  <div className={styles.timerWrap}>
-    <Clock1 className={styles.clockBg} />
-
-    <div className={styles.timer}>
-      {(() => {
-  const [hhmm, ss] =
-    timeLeft.split(":").length === 3
-      ? [timeLeft.slice(0, 5), timeLeft.slice(6)]
-      : [timeLeft, "00"];
-
-  return (
-    <div className={styles.timeRow}>
-      <span className={styles.timeMain}>{hhmm}</span>
-      <span className={styles.timeSec}>:{ss}</span>
-      <small className={styles.timeLabel}>left</small>
-    </div>
+  const myTasks = useMemo(
+    () => allTasks.filter((t) => String(t.assignedto) === String(user?._id)),
+    [allTasks, user?._id]
   );
-})()}
 
+  const todaysTasks = useMemo(() => {
+    const today = dayjs().startOf("day");
+    return myTasks.filter((t) => t.dueAt && dayjs(t.dueAt).isSame(today, "day"));
+  }, [myTasks]);
 
-      {/* 👇 TIME KE NEECHE PROGRESS */}
-      <div className={styles.inlineProgress}>
-  <div
-    className={styles.inlineFill}
-    style={{ width: `${100-progress}%` }}
-  />
-</div>
+  const userReports = useMemo(
+    () =>
+      allReports.filter((r) => String(r.user?._id || r.user) === String(user?._id)),
+    [allReports, user?._id]
+  );
 
-    </div>
-  </div>
-
-  {/* 👇 CARD BORDER PROGRESS */}
-  <div className={styles.borderProgress}>
-  <div
-    className={styles.borderFill}
-    style={{ width: `${100-progress}%` }}
-  />
-</div>
-
-</div>
-
-
-
-        <div className={styles.submitCard}>
-          <h4>Ready to submit?</h4>
-          <p>Don't forget to attach your work summary.</p>
-
-          <button onClick={()=>{setOverlay(true)}}>
-            <Plus size={16} /> Submit Daily Report
-          </button>
-        </div>
-      </div>
-
-      {/* PAST REPORTS */}
-      <div className={styles.pastReports}>
-  <div className={styles.pastHeader}>
-    <div className={styles.iconhead}>
-      <FileText color="rgba(104, 78, 185, 1)" />
-      <h3>Past Reports</h3>
-    </div>
-    <span>Last 7 Days</span>
-  </div>
-
-  {!loading &&
-    reports.map((report, idx) => {
-      if (report.status === "draft") {
-        return (
-          <div key={idx} className={styles.reportItem}>
-            <div className={`${styles.statusIcon} ${styles.draft}`}>
-              <FileText size={16} />
-            </div>
-
-            <div className={styles.reportInfo}>
-              <h4>
-                {formatDate(report.date)}{" "}
-                <span className={styles.draftBadge}>Draft</span>
-              </h4>
-              <p>{report.summary}</p>
-              <small>
-                {report.relatedtasks?.length || 0} Tasks
-              </small>
-            </div>
-          </div>
-        );
-      }
-
-      if (report.status === "submitted") {
-        return (
-          <div key={idx} className={styles.reportItem}>
-            <div className={`${styles.statusIcon} ${styles.success}`}>
-              <CheckCircle size={16} />
-            </div>
-
-            <div className={styles.reportInfo}>
-              <h4>
-                {formatDate(report.date)}{" "}
-                <span className={styles.successBadge}>Submitted</span>
-              </h4>
-              <p>{report.summary}</p>
-              <small>
-                {report.relatedtasks?.length || 0} Tasks
-              </small>
-            </div>
-          </div>
-        );
-      }
-
-      return (
-        <div key={idx} className={styles.reportItem}>
-          <div className={`${styles.statusIcon} ${styles.missed}`}>
-            <AlertCircle size={16} />
-          </div>
-
-          <div className={styles.reportInfo}>
-            <h4>
-              {formatDate(report.date)}{" "}
-              <span className={styles.missedBadge}>Missed</span>
-            </h4>
-            <p>No report submitted.</p>
-          </div>
-        </div>
+  const last7DaysFeed = useMemo(() => {
+    const days = [...Array(7)].map((_, i) => dayjs().subtract(i, "day").startOf("day"));
+    return days.map((day) => {
+      const found = userReports.find((r) =>
+        dayjs(r.date || r.createdAt).isSame(day, "day")
       );
-    })}
-</div>
+      if (!found) {
+        return {
+          key: day.format("YYYY-MM-DD"),
+          date: day,
+          status: day.isSame(dayjs(), "day") ? "pending" : "missed",
+        };
+      }
+      return {
+        ...found,
+        key: found._id || day.format("YYYY-MM-DD"),
+        date: day,
+        status: "submitted",
+      };
+    });
+  }, [userReports]);
 
-    </div>
+  const stats = useMemo(() => {
+    const submittedWeek = last7DaysFeed.filter((r) => r.status === "submitted").length;
+    const missedWeek = last7DaysFeed.filter((r) => r.status === "missed").length;
+    const todayDone = last7DaysFeed[0]?.status === "submitted";
+    return {
+      totalAllTime: userReports.length,
+      submittedWeek,
+      missedWeek,
+      todayDone,
+    };
+  }, [last7DaysFeed, userReports.length]);
 
-    {/* FLOATING SUBMIT BUTTON (Mobile Only) */}
-    <button 
-      className={styles.floatingSubmitBtn}
-      onClick={() => setOverlay(true)}
-      aria-label="Submit Daily Report"
-    >
-      Submit Report
-    </button>
+  // Countdown until end of day (23:59:59)
+  useEffect(() => {
+    const updateClock = () => {
+      const now = dayjs();
+      const endOfDay = dayjs().endOf("day");
+      const diff = Math.max(0, endOfDay.diff(now));
+      const hours = Math.floor(diff / 3600000);
+      const mins = Math.floor((diff % 3600000) / 60000);
+      const secs = Math.floor((diff % 60000) / 1000);
+      setTimeLeft(
+        `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(
+          secs
+        ).padStart(2, "0")}`
+      );
+      const dayTotal = 24 * 60 * 60 * 1000;
+      setProgress(Math.min(100, Math.max(0, ((dayTotal - diff) / dayTotal) * 100)));
+    };
 
-    {overlay && (
-      <div className={styles.overlay}>
-      <div className={styles.modal}>
+    updateClock();
+    const timer = setInterval(updateClock, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const formatDayLabel = (day) => {
+    if (dayjs(day).isSame(dayjs(), "day")) return "Today";
+    if (dayjs(day).isSame(dayjs().subtract(1, "day"), "day")) return "Yesterday";
+    return dayjs(day).format("ddd, MMM DD");
+  };
+
+  const modalChecklist = todaysTasks.map((t) => ({
+    id: t._id,
+    text: t.title || t.name,
+    done: t.status === "Completed",
+    status: t.status,
+  }));
+
+  const incompleteTasks = myTasks.filter((t) => t.status !== "Completed");
+
+  return (
+    <div className={styles.page}>
+      <div className={styles.pageInner}>
         {/* HEADER */}
-        <div className={styles.header1}>
+        <div className={styles.header}>
           <div>
-            <h2>Daily Report</h2>
-            <p>{new Date().toLocaleString("en-IN",{
-              weekday:"long",
-              day:"2-digit",
-              month:"short",
-              year:"numeric"
-
-            })}</p>
+            <h1>Daily Reports</h1>
+            <p className={styles.subtitle}>
+              Log your end-of-day standups, accomplishments, and rolling 7-day compliance
+            </p>
           </div>
-          <X className={styles.close} onClick={()=>{setOverlay(false)}} />
+
+          <div className={styles.headerRight}>
+            <div className={styles.dateBox}>
+              <span>{dayjs().format("dddd")}</span>
+              <small>{dayjs().format("DD MMM YYYY")}</small>
+            </div>
+            <button
+              type="button"
+              className={styles.refreshBtn}
+              onClick={refresh}
+              disabled={isRefreshing}
+            >
+              <RefreshCw size={15} className={isRefreshing ? styles.spin : ""} />
+              <span className={styles.hideMobile}>
+                {isRefreshing ? "Syncing..." : "Refresh"}
+              </span>
+            </button>
+          </div>
         </div>
 
-        {/* TASK CHECKLIST */}
-        <div className={styles.section}>
-          <div className={styles.sectionHeader}>
-            <h3>Task Checklist</h3>
-            <span>{completed}/{tasks.length} Completed</span>
+        {isLoading ? (
+          <div className={styles.skeletonStack}>
+            <KpiRowSkeleton count={4} />
+            <TableSkeleton rows={5} cols={3} />
           </div>
-
-          <div className={styles.taskBox}>
-            {completedTasks.map((task, i) => (
-  <label key={i} className={styles.task}>
-    <input type="checkbox" checked readOnly />
-    <span className={styles.done}>{task.text}</span>
-  </label>
-))}
-
-            <div className={styles.addTaskDropdownWrapper}>
-              <div className={styles.addTaskInput}>
-                <input
-                  type="text"
-                  placeholder="Add an extra task..."
-                  value={newTaskInput}
-                  onChange={(e) => setNewTaskInput(e.target.value)}
-                  onKeyPress={(e) => {
-                    if (e.key === 'Enter') {
-                      handleAddExtraTask();
-                    }
-                  }}
-                />
-                <button onClick={handleAddExtraTask}>Add</button>
+        ) : (
+          <>
+            {/* KPI STRIP */}
+            <div className={styles.kpiRow}>
+              <div className={styles.kpiCard}>
+                <span>Today&apos;s Status</span>
+                <strong style={{ color: stats.todayDone ? "#34d399" : "#fbbf24" }}>
+                  {stats.todayDone ? "Submitted" : "Pending"}
+                </strong>
+              </div>
+              <div className={styles.kpiCard}>
+                <span>Submitted (7 Days)</span>
+                <strong style={{ color: "#818cf8" }}>{stats.submittedWeek} / 7</strong>
+              </div>
+              <div className={styles.kpiCard}>
+                <span>Missed (7 Days)</span>
+                <strong style={{ color: stats.missedWeek ? "#f87171" : "#34d399" }}>
+                  {stats.missedWeek}
+                </strong>
+              </div>
+              <div className={styles.kpiCard}>
+                <span>Lifetime Standups</span>
+                <strong>{stats.totalAllTime}</strong>
               </div>
             </div>
 
-          </div>
-        </div>
+            {/* TOP FEATURE CARDS */}
+            <div className={styles.topGrid}>
+              <div className={styles.deadlineCard}>
+                <div className={styles.deadlineLeft}>
+                  <div className={styles.iconCircle}>
+                    <Clock size={22} />
+                  </div>
+                  <div>
+                    <h4>Daily Cutoff Window</h4>
+                    <p>Submissions close tonight at 11:59 PM IST</p>
+                  </div>
+                </div>
 
-        {/* SUMMARY */}
-        <div className={styles.section}>
-          <h3>Work Summary</h3>
-          <textarea placeholder="Describe any blockers, achievements, or notes for tomorrow..." value={summary} onChange={(e)=>{setSummary(e.target.value)}} />
-          <div className={styles.footerNote}>
-            <span>Markdown supported</span>
-            <span>Saved at 20:59</span>
-          </div>
-        </div>
+                <div className={styles.timerPanel}>
+                  <div className={styles.timeDigits}>
+                    <span>{timeLeft.slice(0, 5)}</span>
+                    <small>{timeLeft.slice(5)} remaining</small>
+                  </div>
+                  <div className={styles.progressTrack}>
+                    <div
+                      className={styles.progressFill}
+                      style={{ width: `${Math.max(4, 100 - progress)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
 
-        {/* ACTIONS */}
-        <div className={styles.actions}>
-          <button className={styles.cancel} onClick={()=>{setOverlay(false)}}>
-            Cancel
-          </button>
-          <button
-  className={styles.submit}
-  onClick={handleSubmitReport}
-  disabled={submitting}
->
-  <Send size={16} />
-  {submitting ? "Submitting..." : "Submit Report"}
-</button>
+              <div className={styles.submitCard}>
+                <div>
+                  <h4>
+                    {stats.todayDone ? "Today's Report Complete" : "Ready to Submit?"}
+                  </h4>
+                  <p>
+                    {stats.todayDone
+                      ? "Your standup entry for today has been recorded in Atlas."
+                      : "Attach completed tasks or notes along with your daily work summary."}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className={styles.primaryBtn}
+                  onClick={() => setModalOpen(true)}
+                  disabled={stats.todayDone}
+                >
+                  {stats.todayDone ? (
+                    <>
+                      <CheckCircle2 size={16} /> Submitted Today
+                    </>
+                  ) : (
+                    <>
+                      <Plus size={16} /> Submit Daily Report
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
 
-        </div>
+            {/* 7-DAY HISTORY */}
+            <div className={styles.pastReports}>
+              <div className={styles.pastHeader}>
+                <div className={styles.pastTitle}>
+                  <FileText size={18} color="#818cf8" />
+                  <h3>Standup Log</h3>
+                </div>
+                <span>Rolling Last 7 Days</span>
+              </div>
+
+              <div className={styles.historyList}>
+                {last7DaysFeed.map((rep) => {
+                  const taskCount = rep.relatedtasks?.length || 0;
+                  const extraCount = rep.subtasks?.length || 0;
+
+                  return (
+                    <div key={rep.key} className={styles.reportItem}>
+                      <div
+                        className={`${styles.statusIcon} ${
+                          rep.status === "submitted"
+                            ? styles.iconSuccess
+                            : rep.status === "pending"
+                            ? styles.iconPending
+                            : styles.iconMissed
+                        }`}
+                      >
+                        {rep.status === "submitted" ? (
+                          <CheckCircle2 size={17} />
+                        ) : rep.status === "pending" ? (
+                          <Clock size={17} />
+                        ) : (
+                          <AlertCircle size={17} />
+                        )}
+                      </div>
+
+                      <div className={styles.reportInfo}>
+                        <div className={styles.reportTopLine}>
+                          <h4>{formatDayLabel(rep.date)}</h4>
+                          <span
+                            className={`${styles.badge} ${
+                              rep.status === "submitted"
+                                ? styles.badgeSuccess
+                                : rep.status === "pending"
+                                ? styles.badgePending
+                                : styles.badgeMissed
+                            }`}
+                          >
+                            {rep.status === "submitted"
+                              ? "Submitted"
+                              : rep.status === "pending"
+                              ? "Due Today"
+                              : "Missed"}
+                          </span>
+                        </div>
+
+                        {rep.status === "submitted" ? (
+                          <>
+                            <p className={styles.summaryText}>{rep.summary}</p>
+                            <div className={styles.metaPills}>
+                              <span>{taskCount} Linked Task(s)</span>
+                              {extraCount > 0 && <span>+{extraCount} Ad-hoc Note(s)</span>}
+                              {rep.createdAt && (
+                                <span>Logged on {formatDateShort(rep.createdAt)}</span>
+                              )}
+                            </div>
+                          </>
+                        ) : rep.status === "pending" ? (
+                          <p className={styles.summaryMuted}>
+                            Awaiting today&apos;s standup entry.
+                          </p>
+                        ) : (
+                          <p className={styles.summaryMuted}>No standup submitted for this day.</p>
+                        )}
+                      </div>
+
+                      {rep.status === "pending" && (
+                        <button
+                          type="button"
+                          className={styles.quickActionBtn}
+                          onClick={() => setModalOpen(true)}
+                        >
+                          <Send size={14} /> Submit
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </>
+        )}
       </div>
-    </div>
-    )}
 
-    </>
+      <DailyReportModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        user={user}
+        tasks={modalChecklist}
+        allTasks={incompleteTasks}
+      />
+    </div>
   );
 }

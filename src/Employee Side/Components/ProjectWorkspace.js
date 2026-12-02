@@ -1,723 +1,878 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import styles from "../CSS/ProjectWorkspace.module.css";
-import { toast } from "react-toastify";
-import axios from "axios";
-import { useParams } from "react-router";
-import { CircleAlert, CircleCheck, Clock, File, FileSpreadsheet, FileText, ImageIcon } from 'lucide-react';
-import { Doughnut } from "react-chartjs-2";
+import { useNavigate, useParams } from "react-router-dom";
 import {
-  Chart as ChartJS,
-  ArcElement,
-  Tooltip,
-  Legend
-} from "chart.js";
+  AlertTriangle,
+  ArrowLeft,
+  Calendar,
+  CircleAlert,
+  CircleCheck,
+  Clock,
+  File,
+  FileSpreadsheet,
+  FileText,
+  ImageIcon,
+  Plus,
+  RefreshCw,
+  Upload,
+  Users,
+  X,
+} from "lucide-react";
+import { Doughnut } from "react-chartjs-2";
+import { Chart as ChartJS, ArcElement, Tooltip, Legend } from "chart.js";
 import Createtask from "./CreateTask";
-import PageLoader from "./PageLoader"; // Adjust the relative path if it's stored in a different folder like "../components/PageLoader"
-import { API_URL } from "../../config";
+import AdminSelect from "../../Adminside/Components/AdminSelect";
+import { DetailPageSkeleton } from "../../Adminside/Components/AdminSkeleton";
+import { useAdminData, useAdminResources } from "../../Adminside/context/AdminDataContext";
+import {
+  apiClient,
+  buildFileUrl,
+  extractResponsePayload,
+  formatDateShort,
+  formatDateTimeShort,
+  getInitials,
+  getUserAvatar,
+  notifyError,
+  notifySuccess,
+  safePercent,
+} from "../../Adminside/utils/apiClient";
 
 ChartJS.register(ArcElement, Tooltip, Legend);
 
-function TaskStatusDonut({
-  completed,
-  inProgress,
-  todo
-}) {
+function TaskStatusDonut({ completed, inProgress, inReview, todo }) {
+  const total = completed + inProgress + inReview + todo;
+  if (total === 0) {
+    return (
+      <div className={styles.donutEmpty}>
+        <span>No tasks yet</span>
+      </div>
+    );
+  }
+
   const data = {
-    labels: ["Completed", "In Progress", "To Do"],
+    labels: ["Completed", "In Progress", "In Review", "To Do"],
     datasets: [
       {
-        data: [completed, inProgress, todo],
-        backgroundColor: ["#10B981", "#6D5BD0", "#CBD5E1"],
+        data: [completed, inProgress, inReview, todo],
+        backgroundColor: ["#10B981", "#F59E0B", "#60A5FA", "#6366F1"],
         borderWidth: 0,
-        cutout: "70%"   // 👈 donut thickness (image jaisa)
-      }
-    ]
-  };
-
-  const options = {
-    responsive: true,
-    maintainAspectRatio: false,
-    plugins: {
-      legend: {
-        display: false
+        cutout: "72%",
       },
-      tooltip: {
-        enabled: true
-      }
-    }
+    ],
   };
 
   return (
-    <div style={{ width: 220, height: 220 }}>
-      <Doughnut data={data} options={options} />
+    <div className={styles.donutBox}>
+      <Doughnut
+        data={data}
+        options={{
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false }, tooltip: { enabled: true } },
+        }}
+      />
+      <div className={styles.donutCenter}>
+        <strong>{total}</strong>
+        <span>Tasks</span>
+      </div>
     </div>
   );
 }
 
 export default function ProjectWorkspace() {
-    const {id} = useParams()
-      const[user,setUser] = useState("")
-      const[alluser,setalluser]=useState([])
-      const[tasks,setTasks]=useState([])
-       const[project,setProject]=useState("")
-       const [pageLoading, setPageLoading] = useState(true);
-    const[tabs,setTabs]=useState("overview")
-    const [filter, setFilter] = useState("All");
-    const[files,setFiles]=useState([])
-    const[projects,setProjects]=useState([])
-    const[modal,setModal]=useState(false)
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const fileInputRef = useRef(null);
 
-  const filteredTasks =
-    filter === "All"
-      ? tasks
-      : tasks.filter(t => t.status === filter);
+  const [projectDetail, setProjectDetail] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(true);
+  const [tab, setTab] = useState("overview");
+  const [taskFilter, setTaskFilter] = useState("All");
+  const [createTaskOpen, setCreateTaskOpen] = useState(false);
 
-   
-   
-useEffect(() => {
-  if (
-    user &&
-    tasks.length >= 0 &&
-    project &&
-    alluser.length>=0
-  ) {
-    const timer = setTimeout(() => {
-      setPageLoading(false);
-    }, 600); 
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [uploadTaskId, setUploadTaskId] = useState("");
+  const [uploadFileObj, setUploadFileObj] = useState(null);
+  const [uploading, setUploading] = useState(false);
 
-    return () => clearTimeout(timer);
-  }
-}, [user, tasks, project,alluser]);
+  const { upsertResourceItem, fetchResource } = useAdminData();
+  const { data, isLoading, isRefreshing, refresh } = useAdminResources([
+    "user",
+    "tasks",
+    "projects",
+    "employees",
+  ]);
 
-//all get apis togetherfor smooth loading
-useEffect(() => {
-  let mounted = true;
+  const user = data.user || null;
+  const allTasks = Array.isArray(data.tasks) ? data.tasks : [];
+  const allProjects = Array.isArray(data.projects) ? data.projects : [];
+  const employees = Array.isArray(data.employees) ? data.employees : [];
 
-  const loadDashboard = async () => {
-    setPageLoading(true);
-    const startTime = Date.now();
+  useEffect(() => {
+    let mounted = true;
+    const loadDetail = async () => {
+      try {
+        setDetailLoading(true);
+        const res = await apiClient.get(`admin/getprojectdetails/${id}`);
+        if (!mounted) return;
+        const payload = extractResponsePayload(res, "message");
+        setProjectDetail(payload || null);
+      } catch (err) {
+        notifyError(err, "Failed to load project workspace");
+      } finally {
+        if (mounted) setDetailLoading(false);
+      }
+    };
+    loadDetail();
+    return () => {
+      mounted = false;
+    };
+  }, [id]);
 
+  const project = useMemo(() => {
+    if (projectDetail) return projectDetail;
+    return allProjects.find((p) => String(p._id) === String(id)) || null;
+  }, [projectDetail, allProjects, id]);
+
+  const projectTasks = useMemo(
+    () => allTasks.filter((t) => String(t.projectId) === String(id)),
+    [allTasks, id]
+  );
+
+  const filteredTasks = useMemo(() => {
+    if (taskFilter === "All") return projectTasks;
+    return projectTasks.filter((t) => t.status === taskFilter);
+  }, [projectTasks, taskFilter]);
+
+  const files = useMemo(
+    () =>
+      projectTasks.flatMap((t) =>
+        (t?.dependencies?.files || []).map((f) => ({
+          ...f,
+          taskTitle: t.title,
+          taskId: t._id,
+        }))
+      ),
+    [projectTasks]
+  );
+
+  const teamMembers = useMemo(() => {
+    const rawMembers = project?.team?.assignedMembers || [];
+    return rawMembers.map((m, idx) => {
+      const uid = String(m?.userId ?? m);
+      const emp = employees.find((u) => String(u._id) === uid);
+      return {
+        id: uid || idx,
+        name: emp?.name || "Team Member",
+        role: emp?.role || emp?.designation?.name || "Member",
+        avatar: getUserAvatar(emp),
+      };
+    });
+  }, [project?.team?.assignedMembers, employees]);
+
+  const counts = useMemo(() => {
+    const completed = projectTasks.filter((t) => t.status === "Completed").length;
+    const inProgress = projectTasks.filter((t) => t.status === "In Progress").length;
+    const inReview = projectTasks.filter((t) => t.status === "In Review").length;
+    const todo = projectTasks.filter(
+      (t) => !t.status || t.status === "To Do" || t.status === "Pending"
+    ).length;
+    const highPriority = projectTasks.filter(
+      (t) => (t.priority === "High" || t.priority === "Urgent") && t.status !== "Completed"
+    ).length;
+    return {
+      total: projectTasks.length,
+      completed,
+      inProgress,
+      inReview,
+      todo,
+      pending: projectTasks.length - completed,
+      highPriority,
+    };
+  }, [projectTasks]);
+
+  const progressPct = useMemo(() => {
+    if (project?.progress?.percent > 0) return Math.min(100, project.progress.percent);
+    return safePercent(counts.completed, counts.total);
+  }, [project?.progress?.percent, counts]);
+
+  const hoursSpent = useMemo(() => {
+    const totalMs = projectTasks
+      .filter((t) => t.status === "Completed" && t.completedAt && t.createdAt)
+      .reduce((sum, t) => {
+        const start = new Date(t.createdAt).getTime();
+        const end = new Date(t.completedAt).getTime();
+        return sum + Math.max(end - start, 0);
+      }, 0);
+    return Math.round(totalMs / 3600000);
+  }, [projectTasks]);
+
+  const handleTaskStatusChange = async (taskItem, nextStatus) => {
+    if (!taskItem?._id || taskItem.status === nextStatus) return;
+    const prev = { ...taskItem };
     try {
-      const [
-        userRes,
-        taskRes,
-        projectRes,
-        alluserRes,
-        projectsRes,
-      ] = await Promise.all([
-        axios.get(`${API_URL}admin/getuser`, { withCredentials: true }),
-        axios.get(`${API_URL}admin/getalltask`),
-        axios.get(`${API_URL}admin/getprojectdetails/${id}`),
-        axios.get(`${API_URL}admin/getalluser`),
-        axios.get(`${API_URL}admin/getallproject`),
-      ]);
-
-      if (!mounted) return;
-
-      setUser(userRes.data.message);
-      setTasks(taskRes.data.message);
-      setProject(projectRes.data.message);
-      setalluser(alluserRes.data.message)
-      setProjects(projectsRes.data.message)
-
+      upsertResourceItem("tasks", {
+        ...taskItem,
+        status: nextStatus,
+        completedAt: nextStatus === "Completed" ? new Date().toISOString() : null,
+      });
+      const res = await apiClient.put(`employee/updatetask/${taskItem._id}`, {
+        status: nextStatus,
+      });
+      const updated = extractResponsePayload(res, "message");
+      if (updated && updated._id) {
+        upsertResourceItem("tasks", updated);
+      }
+      notifySuccess(`Task updated to ${nextStatus}`);
     } catch (err) {
-      toast.error("Failed to load dashboard");
-    } finally {
-      const elapsed = Date.now() - startTime;
-      const delay = Math.max(800 - elapsed, 0);
-
-      setTimeout(() => {
-        if (mounted) setPageLoading(false);
-      }, delay);
+      upsertResourceItem("tasks", prev);
+      notifyError(err, "Failed to update task status");
     }
   };
 
-  loadDashboard();
-
-  return () => {
-    mounted = false;
+  const handleUploadProjectFile = async (e) => {
+    e.preventDefault();
+    if (!uploadTaskId || !uploadFileObj) {
+      notifyError("Select a task and file to upload");
+      return;
+    }
+    try {
+      setUploading(true);
+      const fd = new FormData();
+      fd.append("file", uploadFileObj);
+      fd.append("taskId", uploadTaskId);
+      const res = await apiClient.post("employee/task/upload-attachment", fd, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      const payload = extractResponsePayload(res, "message");
+      if (payload?.task && payload.task._id) {
+        upsertResourceItem("tasks", payload.task);
+      } else {
+        await fetchResource("tasks", { force: true, silent: true });
+      }
+      notifySuccess(`Uploaded ${uploadFileObj.name}`);
+      setUploadModalOpen(false);
+      setUploadFileObj(null);
+      setUploadTaskId("");
+    } catch (err) {
+      notifyError(err, "File upload failed");
+    } finally {
+      setUploading(false);
+    }
   };
-}, []);
 
-const projectTasks = useMemo(() => {
-  return tasks.filter(t => String(t.projectId) === String(project?._id));
-}, [tasks, project?._id]);
+  const getFileMeta = (url = "", fallback = "File") => {
+    if (!url) return { name: fallback, type: "file" };
+    const name = decodeURIComponent(url.split("/").pop().split("?")[0]) || fallback;
+    const ext = name.split(".").pop().toLowerCase();
+    let type = "file";
+    if (ext === "pdf") type = "pdf";
+    else if (["xls", "xlsx", "csv"].includes(ext)) type = "excel";
+    else if (["jpg", "jpeg", "png", "webp"].includes(ext)) type = "image";
+    return { name, type };
+  };
 
-useEffect(() => {
-  if (!projectTasks.length) {
-    setFiles([]);
-    return;
-  }
+  const renderFileIcon = (type) => {
+    if (type === "image") return <ImageIcon size={24} />;
+    if (type === "pdf") return <FileText size={24} />;
+    if (type === "excel") return <FileSpreadsheet size={24} />;
+    return <File size={24} />;
+  };
 
-  const allFiles = projectTasks.flatMap(
-    t => t.dependencies?.files || []
+  const managerObj = employees.find(
+    (e) => String(e._id) === String(project?.manager)
   );
-
-  setFiles(allFiles);
-}, [projectTasks]);
-
-const completedCount = useMemo(() =>
-  tasks.filter(
-    t => t.status === "Completed" && String(t.projectId) === String(project._id)
-  ).length
-, [tasks, project?._id]);
-
-const inProgressCount = useMemo(() =>
-  tasks.filter(
-    t => t.status === "In Progress" && String(t.projectId) === String(project._id)
-  ).length
-, [tasks, project?._id]);
-
-const todoCount = useMemo(() =>
-  tasks.filter(
-    t => t.status === "To Do" && String(t.projectId) === String(project._id)
-  ).length
-, [tasks, project?._id]);
-
-
-const hoursSpent = useMemo(() => {
-  if (!tasks?.length || !project?._id) return 0;
-
-  const projectTasks = tasks.filter(
-    t => String(t.projectId) === String(project._id)
-  );
-
-  const completedTasks = projectTasks.filter(
-    t => t.status === "Completed" && t.completedAt && t.createdAt
-  );
-
-  const totalMs = completedTasks.reduce((sum, task) => {
-    const start = new Date(task.createdAt).getTime();
-    const end = new Date(task.completedAt).getTime();
-    return sum + Math.max(end - start, 0);
-  }, 0);
-
-  // ms → hours (rounded)
-  return Math.round(totalMs / (1000 * 60 * 60));
-}, [tasks, project._id]);
-
-const isToday = (date) => {
-  const d = new Date(date);
-  const today = new Date();
 
   return (
-    d.getDate() === today.getDate() &&
-    d.getMonth() === today.getMonth() &&
-    d.getFullYear() === today.getFullYear()
-  );
-};
+    <div className={styles.page}>
+      <div className={styles.pageInner}>
+        <div className={styles.topNav}>
+          <button
+            type="button"
+            className={styles.backBtn}
+            onClick={() => navigate("/employee/projects")}
+          >
+            <ArrowLeft size={16} /> Back to My Projects
+          </button>
 
-const todayTasksCount = useMemo(() => {
-  if (!tasks?.length || !project?._id) return 0;
+          <button
+            type="button"
+            className={styles.refreshBtn}
+            onClick={refresh}
+            disabled={isRefreshing}
+          >
+            <RefreshCw size={15} className={isRefreshing ? styles.spin : ""} />
+            {isRefreshing ? "Syncing..." : "Refresh"}
+          </button>
+        </div>
 
-  return tasks.filter(
-    t =>
-      String(t.projectId) === String(project._id) &&
-      t.createdAt &&
-      isToday(t.createdAt)
-  ).length;
-}, [tasks, project._id]);
+        {isLoading || detailLoading ? (
+          <DetailPageSkeleton />
+        ) : !project ? (
+          <div className={styles.emptyCard}>
+            <h3>Project not found</h3>
+            <p>This project may have been removed or reassigned.</p>
+          </div>
+        ) : (
+          <>
+            {/* HEADER */}
+            <div className={styles.headerSection}>
+              <div className={styles.headerLeft}>
+                <div className={styles.titleLine}>
+                  <h1>{project.projectname}</h1>
+                  <span className={styles.statusBadge}>
+                    {project?.progress?.status || "Ongoing"}
+                  </span>
+                </div>
+                <p className={styles.description}>{project.description}</p>
 
-const timeAgo = (date) => {
-  if (!date) return "";
+                <div className={styles.metaRow}>
+                  <span>
+                    <Calendar size={14} /> {formatDateShort(project?.timeline?.startDate)}{" "}
+                    → {formatDateShort(project?.timeline?.endDate)}
+                  </span>
+                  <span>
+                    <Users size={14} /> Manager: {managerObj?.name || "Assigned Lead"}
+                  </span>
 
-  const now = new Date();
-  const past = new Date(date);
-  const diffMs = now - past;
-
-  const seconds = Math.floor(diffMs / 1000);
-  const minutes = Math.floor(seconds / 60);
-  const hours   = Math.floor(minutes / 60);
-  const days    = Math.floor(hours / 24);
-
-  if (seconds < 60) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  if (hours < 24) return `${hours}h ago`;
-  if (days === 1) return "Yesterday";
-  return `${days}d ago`;
-};
-
-// 
-const progress = useMemo(()=>{
-   const projecttask = tasks.filter(t => t?.projectId === project._id)
-                const completedtask = projecttask.filter(t => t.status === "Completed")
-            const progress =projecttask.length === 0? 0: Math.floor((completedtask.length / projecttask.length) * 100);
-            return progress;
-},[tasks,project._id])
-
-
-const getFileMeta = (url) => {
-  const name = decodeURIComponent(url.split("/").pop().split("?")[0]);
-  const ext = name.split(".").pop().toLowerCase();
-
-  let type = "file";
-  if (ext === "pdf") type = "pdf";
-  else if (["xls", "xlsx"].includes(ext)) type = "excel";
-  else if (["jpg", "jpeg", "png", "webp"].includes(ext)) type = "image";
-
-  return { name, ext, type };
-};
-
-const getFileIcon = (type) => {
-  switch (type) {
-    case "image":
-      return <ImageIcon size={30} />;
-    case "pdf":
-      return <FileText size={30} />;
-    case "excel":
-      return <FileSpreadsheet size={30} />;
-    default:
-      return <File size={30} />;
-  }
-};
-
-
-
-
-
-if (pageLoading) {
-  return <PageLoader message="Loading your workspace…" />;
-}
-  return (
-    <div className={styles.projectPage}>
-
-      {/* Breadcrumb */}
-      <div className={styles.breadcrumb}>
-        My Tasks › Project › {project?.projectname}
-      </div>
-
-      {/* Header */}
-      <div className={styles.headerSection}>
-        <div className={styles.headerLeft}>
-          <h1>{project?.projectname}</h1>
-          <p className={styles.description}>
-            {project?.description}
-          </p>
-
-          <div className={styles.metaRow}>
-            <span className={styles.statusBadge}>On Track</span>
-            <span className={styles.dueDate}>• Due {new Date(project?.timeline?.endDate).toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-              year: "numeric"
-            })}</span>
-
-            <div className={styles.avatars}>
-              {(() => {
-                const projectUsers = alluser.filter(u =>
-                  u?.Projects?.includes(project._id)
-                );
-
-                const visibleUsers = projectUsers.slice(0, 4);
-                const remainingCount = projectUsers.length - visibleUsers.length;
-
-                return (
-                  <>
-                    {visibleUsers.map((u) => (
-                      <div key={u._id} className={styles.avatar}>
-                        {u.profilepicture ? (
-                          <img
-                            src={u.profilepicture}
-                            alt={u.name}
-                          />
-                        ) : (
-                          <span>
-                            {u.name
-                              ?.split(" ")
-                              .map(n => n[0])
-                              .join("")
-                              .toUpperCase()}
-                          </span>
-                        )}
-                      </div>
-                    ))}
-
-                    {remainingCount > 0 && (
-                      <div className={`${styles.avatar} ${styles.more}`}>
-                        +{remainingCount}
-                      </div>
+                  <div className={styles.avatars}>
+                    {teamMembers.slice(0, 5).map((mem, idx) =>
+                      mem.avatar ? (
+                        <img
+                          key={mem.id || idx}
+                          src={buildFileUrl(mem.avatar)}
+                          alt={mem.name}
+                          title={`${mem.name} · ${mem.role}`}
+                          className={styles.headerAvatarImg}
+                        />
+                      ) : (
+                        <span
+                          key={mem.id || idx}
+                          className={styles.avatarFallback}
+                          title={`${mem.name} · ${mem.role}`}
+                        >
+                          {getInitials(mem.name)}
+                        </span>
+                      )
                     )}
-                  </>
-                );
-              })()}
-            </div>
-          </div>
-        </div>
-
-        <div className={styles.headerRight}>
-          <button className={styles.moreBtn}>•••</button>
-          <button className={styles.addTaskBtn} onClick={() => setModal(true)}>+ Add Task</button>
-          
-          <div className={styles.progressInfo}>
-            <span className={styles.progressLabel}>Progress</span>
-            <span className={styles.progressValue}>{progress}%</span>
-          </div>
-          <div className={styles.progressBar}>
-            <div className={styles.progressFill} style={{width:`${progress}%`}}></div>
-          </div>
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className={styles.tabs}>
-        <button className={tabs==="overview" ? styles.activeTab : styles.tab} onClick={()=>{setTabs("overview")}}>
-          Overview
-        </button>
-        <button className={tabs==="tasks" ? styles.activeTab : styles.tab} onClick={()=>{setTabs("tasks")}}>
-          Tasks
-        </button>
-        <button className={tabs==="files" ? styles.activeTab : styles.tab} onClick={()=>{setTabs("files")}}>
-          Files
-        </button>
-        <button className={tabs==="milestone" ? styles.activeTab : styles.tab} onClick={()=>{setTabs("milestone")}}>
-          Milestones
-        </button>
-      </div>
-
-      {/* Stats */}
-      {tabs === "overview" ? (
-        <>
-          <div className={styles.statsGrid}>
-            <div className={styles.statCard}>
-              <div className={styles.statIcon}>
-                <CircleCheck size={24} color="#6366f1"/>
-              </div>
-              <h2>{(()=>{
-                const projecttask = tasks.filter(t => t?.projectId === project._id)
-                return projecttask.length
-              })()}</h2>
-              <p>Total Tasks</p>
-              <span className={styles.statHint}>{todayTasksCount} tasks added today</span>
-            </div>
-
-            <div className={styles.statCard}>
-              <div className={styles.statIcon}>
-                <Clock size={24} color="#6366f1"/>
-              </div>
-              <h2>{hoursSpent}h</h2>
-              <p>Hours Spent</p>
-              <span className={styles.statHint}>12h remaining in budget</span>
-            </div>
-
-            <div className={styles.statCard}>
-              <div className={styles.statIcon}>
-                <CircleAlert size={24} color="#6366f1"/>
-              </div>
-              <h2>{(()=>{
-                const projecttask = tasks.filter(t => t?.projectId === project._id)
-                const pending = projecttask.filter(t => t.status !== "Completed" )
-                return pending.length
-              })()}</h2>
-              <p>Pending Tasks</p>
-              <span className={styles.statHint}>{(()=>{
-                const highprioritytask = tasks.filter(t => t?.projectId === project._id  && t?.priority === "High")
-                return highprioritytask.length
-              })()} high priority</span>
-            </div>
-          </div>
-
-          {/* Bottom */}
-          <div className={styles.bottomGrid}>
-            <div className={styles.activityCard}>
-              <h3>Recent Activity</h3>
-              <div className={styles.activityList}>
-                {project?.recentActivity?.map((p,index)=>(
-                  <div key={index} className={styles.activityItem}>
-                    <span className={styles.activityDot}></span>
-                    <div className={styles.activityContent}>
-                      <p>
-                        <b>{p?.user}</b> {p?.title}
-                      </p>
-                      <span className={styles.activityTask}>
-                        {(()=>{
-                          const task = tasks.find(t => t?._id ===p?.refs)
-                          return task?.title
-                        })()}
-                      </span>
-                    </div>
-                    <small className={styles.activityTime}>{timeAgo(p?.time)}</small>
+                    {teamMembers.length > 5 && (
+                      <span className={styles.avatarMore}>+{teamMembers.length - 5}</span>
+                    )}
                   </div>
-                ))}
-              </div>
-            </div>
-
-            <div className={styles.statusCard}>
-              <h3>Task Status</h3>
-              <div className={styles.doughnutWrapper}>
-                <TaskStatusDonut
-                  completed={completedCount}
-                  inProgress={inProgressCount}
-                  todo={todoCount}
-                />
-              </div>
-
-              <div className={styles.legend}>
-                <div className={styles.legendItem}>
-                  <span className={styles.legendDot} style={{background: "#10B981"}}></span>
-                  <span>Completed</span>
-                </div>
-                <div className={styles.legendItem}>
-                  <span className={styles.legendDot} style={{background: "#6D5BD0"}}></span>
-                  <span>In Progress</span>
-                </div>
-                <div className={styles.legendItem}>
-                  <span className={styles.legendDot} style={{background: "#CBD5E1"}}></span>
-                  <span>To Do</span>
                 </div>
               </div>
-            </div>
-          </div>
-        </>
-      ):tabs=== "tasks" ? (
-        <div className={styles.tasksSection}>
-          <div className={styles.taskFilters}>
-            {["All", "To Do", "In Progress","Pending", "Completed"].map(tab => (
-              <button
-                key={tab}
-                className={`${styles.filterTab} ${
-                  filter === tab ? styles.activeFilter : ""
-                }`}
-                onClick={() => setFilter(tab)}
-              >
-                {tab}
-              </button>
-            ))}
-          </div>
 
-          <div className={styles.taskTable}>
-            <div className={styles.tableHeader}>
-              <div className={styles.colTitle}>Title</div>
-              <div className={styles.colStatus}>Status</div>
-              <div className={styles.colPriority}>Priority</div>
-              <div className={styles.colAssignee}>Assignee</div>
-              <div className={styles.colDue}>Due date</div>
-              <div className={styles.colProgress}>Progress</div>
-            </div>
-
-            <div className={styles.tableBody}>
-              {filteredTasks.map(task => (
-                <div key={task._id} className={styles.tableRow}>
-                  <div className={styles.colTitle}>
-                    <input 
-                      type="checkbox" 
-                      checked={task.status === "Completed"}
-                      readOnly
-                      className={styles.checkbox}
+              <div className={styles.headerRight}>
+                <button
+                  type="button"
+                  className={styles.addTaskBtn}
+                  onClick={() => setCreateTaskOpen(true)}
+                >
+                  <Plus size={15} /> Add Task
+                </button>
+                <div className={styles.progressWrap}>
+                  <div className={styles.progressInfo}>
+                    <span>Project Completion</span>
+                    <strong>{progressPct}%</strong>
+                  </div>
+                  <div className={styles.progressBar}>
+                    <div
+                      className={styles.progressFill}
+                      style={{ width: `${progressPct}%` }}
                     />
-                    <span className={task.status === "Completed" ? styles.completedText : ""}>
-                      {task?.title}
-                    </span>
-                  </div>
-                  
-                  <div className={styles.colStatus}>
-                    <span className={`${styles.statusBadgeTable} ${styles[task?.status.replace(" ", "")]}`}>
-                      {task?.status}
-                    </span>
-                  </div>
-                  
-                  <div className={styles.colPriority}>
-                    <span className={`${styles.priorityBadge} ${styles[task.priority]}`}>
-                      {task?.priority}
-                    </span>
-                  </div>
-                  
-                  <div className={styles.colAssignee}>
-                    {(()=>{
-                      const user = alluser.find(u => u._id === task.assignedto)
-                      return user?.name || "Unassigned"
-                    })()}
-                  </div>
-                  
-                  <div className={styles.colDue}>
-                    {new Date(task?.dueAt).toLocaleDateString("en-US",{
-                      day:"numeric",
-                      month:"short",
-                      year:"numeric"
-                    })}
-                  </div>
-                  
-                  <div className={styles.colProgress}>
-                    {task.progress || 0} / 4
                   </div>
                 </div>
+              </div>
+            </div>
+
+            {/* TABS */}
+            <div className={styles.tabs}>
+              {[
+                { key: "overview", label: "Overview" },
+                { key: "tasks", label: `Tasks (${projectTasks.length})` },
+                { key: "files", label: `Files (${files.length})` },
+                { key: "team", label: `Team (${teamMembers.length})` },
+                { key: "milestone", label: "Milestones" },
+              ].map((item) => (
+                <button
+                  type="button"
+                  key={item.key}
+                  className={tab === item.key ? styles.activeTab : styles.tab}
+                  onClick={() => setTab(item.key)}
+                >
+                  {item.label}
+                </button>
               ))}
             </div>
-          </div>
-        </div>
-      ):tabs === "files" ?(
-         <div className={styles.filesGrid}>
-          {files.map((f, i) => {
-            const meta = getFileMeta(f?.img);
 
-            return (
-              <a
-                key={i}
-                href={f?.img}
-                target="_blank"
-                rel="noreferrer"
-                className={styles.fileCard}
-              >
-                <div className={styles.fileIcon}>
-                  {getFileIcon(meta.type)}
-                </div>
-
-                <div className={styles.fileInfo}>
-                  <p className={styles.fileName}>{meta.name}</p>
-                  <span className={styles.fileMeta}>2.4 MB • Oct 10, 2024</span>
-                </div>
-
-                <div className={styles.fileUploader}>
-                  <div className={styles.uploaderAvatar}>JD</div>
-                  <span>Uploaded by {f?.name}</span>
-                </div>
-              </a>
-            );
-          })}
-
-          {/* Upload Card */}
-          <div className={`${styles.fileCard} ${styles.uploadCard}`}>
-            <div className={styles.uploadIcon}>⬇</div>
-            <p>Upload File</p>
-            <span>or drag & drop</span>
-          </div>
-        </div>
-      ):(
-        <div className={styles.milestonesSection}>
-          <div className={styles.timeline}>
-            {project?.milestones && project.milestones.length > 0 ? (
-              project.milestones.map((milestone, index) => {
-                // Determine milestone status and icon
-                const today = new Date();
-                const milestoneDate = new Date(milestone.dueDate);
-                let statusClass = styles.upcoming;
-                let statusText = "Upcoming";
-                let iconContent = "📋";
-
-                if (milestone.status === "Completed") {
-                  statusClass = styles.completed;
-                  statusText = "Completed";
-                  iconContent = "✓";
-                } else if (milestone.status === "In Progress") {
-                  statusClass = styles.inProgress;
-                  statusText = "In Progress";
-                  iconContent = <Clock size={20} />;
-                } else if (milestoneDate < today) {
-                  statusClass = styles.overdue;
-                  statusText = "Overdue";
-                  iconContent = "⚠";
-                }
-
-                return (
-                  <div key={index} className={styles.milestoneItem}>
-                    <div className={`${styles.milestoneIcon} ${statusClass}`}>
-                      {typeof iconContent === 'string' ? (
-                        <span>{iconContent}</span>
-                      ) : (
-                        iconContent
-                      )}
-                    </div>
-                    <div className={styles.milestoneContent}>
-                      <div className={styles.milestoneHeader}>
-                        <h4>{milestone.title}</h4>
-                        <span className={styles.milestoneDate}>
-                          📅 {new Date(milestone.dueDate).toLocaleDateString("en-US", {
-                            month: "short",
-                            day: "numeric",
-                            year: "numeric"
-                          })}
-                        </span>
-                      </div>
-                      <p>{milestone.description}</p>
-                      <span className={`${styles.milestoneStatus} ${
-                        milestone.status === "Completed" ? styles.completedStatus :
-                        milestone.status === "In Progress" ? styles.inProgressStatus :
-                        milestoneDate < today ? styles.overdueStatus :
-                        styles.upcomingStatus
-                      }`}>
-                        ● {statusText}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })
-            ) : (
-              // Default milestones if none exist
+            {/* TAB PANELS */}
+            {tab === "overview" && (
               <>
-                <div className={styles.milestoneItem}>
-                  <div className={`${styles.milestoneIcon} ${styles.completed}`}>
-                    <span>✓</span>
-                  </div>
-                  <div className={styles.milestoneContent}>
-                    <div className={styles.milestoneHeader}>
-                      <h4>Project Kickoff</h4>
-                      <span className={styles.milestoneDate}>
-                        📅 {new Date(project?.timeline?.startDate).toLocaleDateString("en-US", {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric"
-                        })}
-                      </span>
+                <div className={styles.statsGrid}>
+                  <div className={styles.statCard}>
+                    <div className={styles.statIcon}>
+                      <CircleCheck size={20} color="#818cf8" />
                     </div>
-                    <p>Initial meeting with stakeholders to define scope and requirements.</p>
-                    <span className={`${styles.milestoneStatus} ${styles.completedStatus}`}>
-                      ● Completed
-                    </span>
+                    <div>
+                      <span>Total Tasks</span>
+                      <strong>{counts.total}</strong>
+                    </div>
+                  </div>
+                  <div className={styles.statCard}>
+                    <div className={styles.statIcon}>
+                      <Clock size={20} color="#60a5fa" />
+                    </div>
+                    <div>
+                      <span>Cycle Hours Logged</span>
+                      <strong>{hoursSpent}h</strong>
+                    </div>
+                  </div>
+                  <div className={styles.statCard}>
+                    <div className={styles.statIcon}>
+                      <CircleAlert size={20} color="#f59e0b" />
+                    </div>
+                    <div>
+                      <span>Open Deliverables</span>
+                      <strong>{counts.pending}</strong>
+                    </div>
+                  </div>
+                  <div className={styles.statCard}>
+                    <div className={styles.statIcon}>
+                      <AlertTriangle size={20} color="#f87171" />
+                    </div>
+                    <div>
+                      <span>High Priority Open</span>
+                      <strong>{counts.highPriority}</strong>
+                    </div>
                   </div>
                 </div>
 
-                <div className={styles.milestoneItem}>
-                  <div className={`${styles.milestoneIcon} ${styles.inProgress}`}>
-                    <Clock size={20} />
+                <div className={styles.bottomGrid}>
+                  <div className={styles.panelCard}>
+                    <h3>Recent Project Activity</h3>
+                    {!project?.recentActivity?.length ? (
+                      <p className={styles.muted}>No project activity logged yet.</p>
+                    ) : (
+                      <div className={styles.activityList}>
+                        {[...project.recentActivity]
+                          .reverse()
+                          .slice(0, 8)
+                          .map((act, idx) => {
+                            const refTask = projectTasks.find(
+                              (t) => String(t._id) === String(act?.refs)
+                            );
+                            return (
+                              <div key={idx} className={styles.activityItem}>
+                                <span className={styles.activityDot} />
+                                <div className={styles.activityContent}>
+                                  <p>
+                                    <strong>{act?.user || "Member"}</strong> {act?.title}
+                                  </p>
+                                  {refTask && (
+                                    <span className={styles.activityTask}>
+                                      {refTask.title}
+                                    </span>
+                                  )}
+                                </div>
+                                <small className={styles.activityTime}>
+                                  {formatDateTimeShort(act?.time)}
+                                </small>
+                              </div>
+                            );
+                          })}
+                      </div>
+                    )}
                   </div>
-                  <div className={styles.milestoneContent}>
-                    <div className={styles.milestoneHeader}>
-                      <h4>Development Phase</h4>
-                      <span className={styles.milestoneDate}>📅 In Progress</span>
-                    </div>
-                    <p>Active development and implementation of project deliverables.</p>
-                    <span className={`${styles.milestoneStatus} ${styles.inProgressStatus}`}>
-                      ● In Progress
-                    </span>
-                  </div>
-                </div>
 
-                <div className={styles.milestoneItem}>
-                  <div className={`${styles.milestoneIcon} ${styles.upcoming}`}>
-                    <span>🚀</span>
-                  </div>
-                  <div className={styles.milestoneContent}>
-                    <div className={styles.milestoneHeader}>
-                      <h4>Project Launch</h4>
-                      <span className={styles.milestoneDate}>
-                        📅 {new Date(project?.timeline?.endDate).toLocaleDateString("en-US", {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric"
-                        })}
-                      </span>
+                  <div className={styles.panelCard}>
+                    <h3>Task Breakdown</h3>
+                    <div className={styles.doughnutWrapper}>
+                      <TaskStatusDonut
+                        completed={counts.completed}
+                        inProgress={counts.inProgress}
+                        inReview={counts.inReview}
+                        todo={counts.todo}
+                      />
                     </div>
-                    <p>Official project launch and delivery to stakeholders.</p>
-                    <span className={`${styles.milestoneStatus} ${styles.upcomingStatus}`}>
-                      ● Upcoming
-                    </span>
+                    <div className={styles.legend}>
+                      <div>
+                        <span style={{ background: "#10B981" }} /> Completed ({counts.completed})
+                      </div>
+                      <div>
+                        <span style={{ background: "#F59E0B" }} /> In Progress ({counts.inProgress})
+                      </div>
+                      <div>
+                        <span style={{ background: "#60A5FA" }} /> In Review ({counts.inReview})
+                      </div>
+                      <div>
+                        <span style={{ background: "#6366F1" }} /> To Do ({counts.todo})
+                      </div>
+                    </div>
                   </div>
                 </div>
               </>
             )}
-          </div>
+
+            {tab === "tasks" && (
+              <div className={styles.panelCard}>
+                <div className={styles.taskFilters}>
+                  {["All", "To Do", "In Progress", "In Review", "Completed"].map((st) => (
+                    <button
+                      type="button"
+                      key={st}
+                      className={`${styles.filterTab} ${
+                        taskFilter === st ? styles.activeFilter : ""
+                      }`}
+                      onClick={() => setTaskFilter(st)}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+
+                {!filteredTasks.length ? (
+                  <p className={styles.muted}>No tasks in this stage for {project.projectname}.</p>
+                ) : (
+                  <>
+                    <div className={styles.desktopTableWrap}>
+                      <table className={styles.table}>
+                        <thead>
+                          <tr>
+                            <th>Task Title</th>
+                            <th>Stage</th>
+                            <th>Priority</th>
+                            <th>Assignee</th>
+                            <th>Due Date</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredTasks.map((t) => {
+                            const assignee = employees.find(
+                              (u) => String(u._id) === String(t.assignedto)
+                            );
+                            const isMine = String(t.assignedto) === String(user?._id);
+                            return (
+                              <tr key={t._id}>
+                                <td>
+                                  <strong>{t.title}</strong>
+                                  <span className={styles.rowSub}>{t.description}</span>
+                                </td>
+                                <td style={{ minWidth: 165 }}>
+                                  {isMine ? (
+                                    <AdminSelect
+                                      size="sm"
+                                      value={t.status || "To Do"}
+                                      onChange={(val) => handleTaskStatusChange(t, val)}
+                                      options={[
+                                        "To Do",
+                                        "In Progress",
+                                        "In Review",
+                                        "Completed",
+                                      ]}
+                                    />
+                                  ) : (
+                                    <span className={styles.statusChip}>{t.status}</span>
+                                  )}
+                                </td>
+                                <td>
+                                  <span
+                                    className={`${styles.priorityPill} ${
+                                      styles[(t.priority || "medium").toLowerCase()] || ""
+                                    }`}
+                                  >
+                                    {t.priority || "Medium"}
+                                  </span>
+                                </td>
+                                <td>{assignee?.name || "Unassigned"}</td>
+                                <td>{formatDateShort(t.dueAt)}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className={styles.mobileCards}>
+                      {filteredTasks.map((t) => {
+                        const isMine = String(t.assignedto) === String(user?._id);
+                        return (
+                          <div key={t._id} className={styles.mobileCard}>
+                            <div className={styles.mobileCardTop}>
+                              <strong>{t.title}</strong>
+                              <span
+                                className={`${styles.priorityPill} ${
+                                  styles[(t.priority || "medium").toLowerCase()] || ""
+                                }`}
+                              >
+                                {t.priority || "Medium"}
+                              </span>
+                            </div>
+                            <p>Due {formatDateShort(t.dueAt)}</p>
+                            {isMine ? (
+                              <AdminSelect
+                                size="sm"
+                                value={t.status || "To Do"}
+                                onChange={(val) => handleTaskStatusChange(t, val)}
+                                options={[
+                                  "To Do",
+                                  "In Progress",
+                                  "In Review",
+                                  "Completed",
+                                ]}
+                              />
+                            ) : (
+                              <span className={styles.statusChip}>{t.status}</span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {tab === "files" && (
+              <div className={styles.filesGrid}>
+                {files.map((f, idx) => {
+                  const meta = getFileMeta(f?.img, f?.name);
+                  return (
+                    <a
+                      key={idx}
+                      href={buildFileUrl(f?.img)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={styles.fileCard}
+                    >
+                      <div className={styles.fileIcon}>{renderFileIcon(meta.type)}</div>
+                      <div className={styles.fileInfo}>
+                        <strong>{meta.name}</strong>
+                        <span>Task: {f.taskTitle}</span>
+                      </div>
+                      <div className={styles.fileUploader}>
+                        <span className={styles.uploaderAvatar}>
+                          {getInitials(f?.name || "Member")}
+                        </span>
+                        <span>Uploaded by {f?.name || "Team Member"}</span>
+                      </div>
+                    </a>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  className={`${styles.fileCard} ${styles.uploadCard}`}
+                  onClick={() => {
+                    if (!projectTasks.length) {
+                      notifyError("Create a task first before attaching files");
+                      return;
+                    }
+                    setUploadTaskId(projectTasks[0]?._id || "");
+                    setUploadModalOpen(true);
+                  }}
+                >
+                  <div className={styles.uploadIcon}>
+                    <Upload size={22} />
+                  </div>
+                  <strong>Upload File</strong>
+                  <span>Attach deliverable to a project task</span>
+                </button>
+              </div>
+            )}
+
+            {tab === "team" && (
+              <div className={styles.panelCard}>
+                <h3>Assigned Team Members ({teamMembers.length})</h3>
+                {!teamMembers.length ? (
+                  <p className={styles.muted}>No team members assigned to this project.</p>
+                ) : (
+                  <div className={styles.rosterGrid}>
+                    {teamMembers.map((mem) => (
+                      <div key={mem.id} className={styles.rosterCard}>
+                        {mem.avatar ? (
+                          <img
+                            src={buildFileUrl(mem.avatar)}
+                            alt={mem.name}
+                            className={styles.rosterAvatarImg}
+                          />
+                        ) : (
+                          <div className={styles.rosterAvatarFallback}>
+                            {getInitials(mem.name)}
+                          </div>
+                        )}
+                        <div>
+                          <strong>{mem.name}</strong>
+                          <span>{mem.role}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {tab === "milestone" && (
+              <div className={styles.panelCard}>
+                <h3>Project Milestones</h3>
+                <div className={styles.milestoneList}>
+                  {project?.milestones?.length ? (
+                    project.milestones.map((m, idx) => (
+                      <div key={idx} className={styles.milestoneItem}>
+                        <div className={styles.milestoneDot} />
+                        <div>
+                          <div className={styles.milestoneHead}>
+                            <strong>{m.title}</strong>
+                            <span>{formatDateShort(m.dueDate)}</span>
+                          </div>
+                          <p>{m.description}</p>
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <>
+                      <div className={styles.milestoneItem}>
+                        <div className={styles.milestoneDot} />
+                        <div>
+                          <div className={styles.milestoneHead}>
+                            <strong>Project Kickoff &amp; Scoping</strong>
+                            <span>{formatDateShort(project?.timeline?.startDate)}</span>
+                          </div>
+                          <p>Initial scoping, role assignments, and delivery baseline established.</p>
+                        </div>
+                      </div>
+                      <div className={styles.milestoneItem}>
+                        <div className={styles.milestoneDot} />
+                        <div>
+                          <div className={styles.milestoneHead}>
+                            <strong>Active Sprint Execution</strong>
+                            <span>{progressPct}% complete</span>
+                          </div>
+                          <p>
+                            {counts.completed} of {counts.total} deliverables completed across
+                            assigned streams.
+                          </p>
+                        </div>
+                      </div>
+                      <div className={styles.milestoneItem}>
+                        <div className={styles.milestoneDot} />
+                        <div>
+                          <div className={styles.milestoneHead}>
+                            <strong>Target Delivery</strong>
+                            <span>{formatDateShort(project?.timeline?.endDate)}</span>
+                          </div>
+                          <p>Final QA review, sign-off, and stakeholder handover.</p>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* UPLOAD ATTACHMENT MODAL */}
+      {uploadModalOpen && (
+        <div
+          className={styles.overlay}
+          onClick={() => !uploading && setUploadModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            className={styles.modal}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleUploadProjectFile}
+          >
+            <div className={styles.modalHead}>
+              <div className={styles.modalTitleGroup}>
+                <div className={styles.modalIconBadge}>
+                  <Upload size={18} />
+                </div>
+                <div>
+                  <h3>Upload Project File</h3>
+                  <p>Attach a document or asset to a task in {project?.projectname}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className={styles.modalCloseBtn}
+                onClick={() => !uploading && setUploadModalOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className={styles.field}>
+              <label>Target Task *</label>
+              <AdminSelect
+                searchable
+                value={uploadTaskId}
+                onChange={setUploadTaskId}
+                placeholder="Select task..."
+                options={projectTasks.map((t) => ({
+                  label: t.title,
+                  value: t._id,
+                }))}
+              />
+            </div>
+
+            <div className={styles.field}>
+              <label>Choose File *</label>
+              <div
+                className={styles.fileDropTrigger}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload size={18} />
+                <span>
+                  {uploadFileObj
+                    ? `${uploadFileObj.name} (${Math.max(
+                        1,
+                        Math.round(uploadFileObj.size / 1024)
+                      )} KB)`
+                    : "Click to select document, screenshot, or archive..."}
+                </span>
+              </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                style={{ display: "none" }}
+                onChange={(e) => setUploadFileObj(e.target.files?.[0] || null)}
+              />
+            </div>
+
+            <div className={styles.modalFooter}>
+              <button
+                type="button"
+                className={styles.cancelBtn}
+                onClick={() => setUploadModalOpen(false)}
+                disabled={uploading}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={styles.submitBtn}
+                disabled={uploading || !uploadFileObj}
+              >
+                {uploading ? "Uploading..." : "Upload File"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
-     
-      {/* Create Task Modal */}
-      {modal && (
+
+      {createTaskOpen && (
         <Createtask
-          modal={modal}
-          setModal={setModal}
+          modal={createTaskOpen}
+          setModal={setCreateTaskOpen}
           user={user}
-          projects={projects}
+          projects={allProjects}
+          defaultProjectId={project?._id || ""}
+          onCreated={() => {}}
         />
       )}
-
     </div>
   );
 }

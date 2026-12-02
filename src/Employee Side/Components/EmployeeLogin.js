@@ -1,38 +1,55 @@
-import { useState } from 'react';
+import React, { useState } from "react";
 import styles from "../CSS/EmployeeLogin.module.css";
-import axios from "axios"
-import { useNavigate } from "react-router"
-import { toast } from "react-toastify"
-import { User, Lock, ArrowRight, Eye, EyeOff } from "lucide-react";
-import { API_URL } from "../../config";
+import { useNavigate } from "react-router-dom";
+import { User, Lock, ArrowRight, Eye, EyeOff, ArrowLeft, ShieldAlert, X } from "lucide-react";
+import { useAdminData } from "../../Adminside/context/AdminDataContext";
+import { apiClient, notifyError, notifySuccess } from "../../Adminside/utils/apiClient";
 
 const EmployeeLogin = () => {
-  const [email, setemail] = useState("")
-  const [pass, setpass] = useState("")
-  const [showPassword, setShowPassword] = useState(false)
-  const navigate = useNavigate()
-  const [loading, setloading] = useState(false)
+  const [userid, setUserid] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
 
-  const handlelogin = async () => {
-    try {
-      setloading(true)
-      const response = await axios.post(`${API_URL}employee/login`, {
-        userid: email,
-        password: pass
-      }, { withCredentials: true })
-      console.log(response)
-      toast.success("Login Successfull")
-      navigate("/employee/dashboard")
-    } catch (error) {
-      toast.error("Login Unsuccessfull")
-    } finally {
-      setloading(false)
+  const navigate = useNavigate();
+  const { clearAll, fetchResource } = useAdminData();
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    if (!userid.trim() || !password) {
+      notifyError("Please enter your Employee ID / Email and password");
+      return;
     }
-  }
+
+    try {
+      setLoading(true);
+      clearAll();
+      await apiClient.post("employee/login", {
+        userid: userid.trim(),
+        password,
+      });
+      await fetchResource("user", { force: true, silent: true }).catch(() => {});
+      notifySuccess("Welcome back to Atlas Workspace");
+      navigate("/employee/dashboard");
+    } catch (error) {
+      notifyError(error, "Invalid credentials or account not activated");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className={styles.loginWrapper}>
+      <button
+        type="button"
+        className={styles.backBtn}
+        onClick={() => navigate("/")}
+      >
+        <ArrowLeft size={16} /> Portal Select
+      </button>
+
       <div className={styles.loginContainer}>
-        {/* Centered Login Card */}
         <div className={styles.loginRight}>
           <div className={styles.loginFormContainer}>
             <div className={styles.logo}>
@@ -44,65 +61,115 @@ const EmployeeLogin = () => {
             </div>
 
             <div className={styles.formHeader}>
+              <span className={styles.rolePill}>Employee &amp; Intern Portal</span>
               <h2>Employee Access</h2>
-              <p>Please enter your credentials to sign in</p>
+              <p>Sign in with your Employee ID or registered work email</p>
             </div>
 
-            <form onSubmit={(e) => {
-              e.preventDefault()
-              handlelogin()
-            }} className={styles.loginForm}>
+            <form onSubmit={handleLogin} className={styles.loginForm}>
               <div className={styles.formGroup}>
+                <label className={styles.inputLabel}>Employee ID or Email</label>
                 <div className={styles.inputWrapper}>
                   <User size={18} className={styles.inputIcon} />
                   <input
                     type="text"
-                    placeholder="Username"
-                    value={email}
-                    onChange={(e) => setemail(e.target.value)}
+                    placeholder="e.g. NCC-104 or name@company.com"
+                    value={userid}
+                    onChange={(e) => setUserid(e.target.value)}
+                    autoComplete="username"
                     required
                   />
                 </div>
               </div>
 
               <div className={styles.formGroup}>
+                <label className={styles.inputLabel}>Password</label>
                 <div className={styles.inputWrapper}>
                   <Lock size={18} className={styles.inputIcon} />
                   <input
                     type={showPassword ? "text" : "password"}
-                    placeholder="••••••••"
-                    value={pass}
-                    onChange={(e) => setpass(e.target.value)}
+                    placeholder="Enter your password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="current-password"
                     required
                   />
                   <button
                     type="button"
                     className={styles.passwordToggle}
-                    onClick={() => setShowPassword(!showPassword)}
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
                   >
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
                 </div>
               </div>
 
-              <button type='submit' className={styles.signInBtn}>
-                {loading ? 'Signing In...' : 'Login'}
+              <button type="submit" className={styles.signInBtn} disabled={loading}>
+                <span>{loading ? "Signing In..." : "Sign In to Workspace"}</span>
                 <ArrowRight size={18} />
               </button>
 
               <div className={styles.formOptions}>
-                <a href="/reset-password" className={styles.forgotPassword}>Forgot Password?</a>
+                <button
+                  type="button"
+                  className={styles.forgotPassword}
+                  onClick={() => setForgotOpen(true)}
+                >
+                  Forgot Password?
+                </button>
               </div>
             </form>
           </div>
         </div>
       </div>
+
       <div className={styles.footerCopyright}>
-        Powered by NoCapCode
+        Powered by NoCapCode Infrastructure
       </div>
+
+      {forgotOpen && (
+        <div
+          className={styles.modalBackdrop}
+          onClick={() => setForgotOpen(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className={styles.modalCard} onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalHead}>
+              <div className={styles.modalIcon}>
+                <ShieldAlert size={18} />
+              </div>
+              <div>
+                <h3>Password Recovery</h3>
+                <p>Account security notice</p>
+              </div>
+              <button
+                type="button"
+                className={styles.modalClose}
+                onClick={() => setForgotOpen(false)}
+                aria-label="Close modal"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p className={styles.modalBody}>
+              Employee credentials are managed by your Workspace Administrator or HR
+              Department. Please contact your Admin or open a Support ticket after signing
+              in with a temporary password reset issued by HR.
+            </p>
+            <button
+              type="button"
+              className={styles.modalConfirmBtn}
+              onClick={() => setForgotOpen(false)}
+            >
+              Got it
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
-
 
 export default EmployeeLogin;

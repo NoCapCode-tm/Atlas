@@ -1,156 +1,162 @@
 import React, { useState } from "react";
 import styles from "../CSS/EmployeeSubTask.module.css";
-import { X } from "lucide-react";
-import axios from "axios";
-import { toast } from "react-toastify";
-import { useNavigate } from "react-router";
-import { API_URL } from "../../config";
+import { GitBranchPlus, X } from "lucide-react";
+import { useAdminData } from "../../Adminside/context/AdminDataContext";
+import AdminSelect from "../../Adminside/Components/AdminSelect";
+import {
+  apiClient,
+  extractResponsePayload,
+  notifyError,
+  notifySuccess,
+} from "../../Adminside/utils/apiClient";
 
-const ECreatetaskmodal = ({ modal, setModal, tasks}) => {
+const ECreatetaskmodal = ({
+  modal,
+  setModal,
+  tasks,
+  allTasks = [],
+  onCreated,
+}) => {
   const [loading, setLoading] = useState(false);
-  const navigate = useNavigate();
-
-
-
+  const { upsertResourceItem, fetchResource } = useAdminData();
 
   const [form, setForm] = useState({
     title: "",
-    relatedtask: tasks?._id,
+    relatedtask: tasks?._id || "",
     description: "",
   });
 
-  const handleChange = (e) =>
-    setForm({ ...form, [e.target.name]: e.target.value });
+  if (!modal) return null;
 
-  const handleSubmit = async () => {
+  const selectedParent =
+    tasks && tasks._id
+      ? tasks
+      : allTasks.find((t) => String(t._id) === String(form.relatedtask));
+
+  const handleSubmit = async (e) => {
+    e?.preventDefault?.();
+    if (!form.title.trim() || !form.description.trim() || !form.relatedtask) {
+      notifyError("Title, parent task, and description are required");
+      return;
+    }
+
     try {
       setLoading(true);
-      console.log(form)
-      await axios.post(
-        `${API_URL}employee/addsubtask`,
-        form,
-        { withCredentials: true }
-      );
-      toast.success("Sub Task Assigned Successfully");
-      navigate("/employees/tasks")
-      window.location.reload()
-    } catch {
-      toast.error("Something went wrong");
+      const res = await apiClient.post("employee/addsubtask", {
+        title: form.title.trim(),
+        relatedtask: form.relatedtask,
+        description: form.description.trim(),
+      });
+      const createdSub = extractResponsePayload(res, "message");
+      if (createdSub && createdSub._id) {
+        upsertResourceItem("subtasks", createdSub, { prepend: false });
+      }
+      fetchResource("tasks", { force: true, silent: true }).catch(() => {});
+      notifySuccess("Sub-task added successfully");
+      setModal(false);
+      onCreated?.(createdSub);
+    } catch (err) {
+      notifyError(err, "Failed to create sub-task");
     } finally {
       setLoading(false);
-      setModal(false);
     }
   };
 
   return (
-    <div className={styles.overlay} onClick={() => setModal(false)}>
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-        {/* HEADER */}
+    <div
+      className={styles.overlay}
+      onClick={() => !loading && setModal(false)}
+      role="dialog"
+      aria-modal="true"
+    >
+      <form
+        className={styles.modal}
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={handleSubmit}
+      >
         <div className={styles.header}>
-          <h2>Create Sub Task</h2>
-          {/* <X onClick={() => setModal(false)} /> */}
-        </div>
-
-        {/* FORM */}
-        <div className={styles.formGrid}>
-          <input
-            name="title"
-            placeholder="Title*"
-            value={form.title}
-            onChange={handleChange}
-          />
-
-          {tasks && (
-  <input
-    name="relatedtask"
-    value={tasks?.title}
-    onChange={handleChange}
-  >
-  </input>
-)}
-
-
-          <textarea
-            name="description"
-            placeholder="Describe the task clearly, including objective, expectations, and any important notes.*"
-            value={form.description}
-            onChange={handleChange}
-          />
-
-         {/* <select
-  name="priority"
-  value={form.priority}
-  onChange={handleChange}
-  className={styles.fullWidth}
->
-  <option value="">Priority*</option>
-  <option>Low</option>
-  <option>Medium</option>
-  <option>High</option>
-  <option>Urgent</option>
-</select> */}
-
-{/* ASSIGN TO */}
-{/* <select
-  name="employeeid"
-  value={form.employeeid}
-  onChange={handleChange}
->
-  <option value="">Assign to*</option>
-  {employeeUsers.map((u) => (
-    <option key={u._id} value={u._id}>
-      {u.name}
-    </option>
-  ))}
-</select> */}
-
-{/* END DATE – SIDE BY SIDE */}
-{/* <input
-  name="dueAt"
-  value={form.dueAt}
-  onChange={handleChange}
-  type="date"
-  // placeholder="Due Date*"
-/> */}
-        </div>
-
-        {/* USER CARDS */}
-        {/* {!form.employeeid && (
-  <p className={styles.selectHint}>
-    Select an employee to preview
-  </p>
-)} */}
-
-        {/* <div className={styles.userGrid}>
-  {form.employeeid &&
-    employeeUsers
-      .filter(u => u._id === form.employeeid)
-      .map((u) => (
-        <div
-          key={u._id}
-          className={`${styles.userCard} ${styles.active}`}
-        >
-          <img
-            src={u.profilepicture || "https://i.pravatar.cc/100"}
-            alt=""
-          />
-          <div className={styles.namedesig}>
-            <b>{u.name}</b>
-            <span>{u.designation?.name}</span>
+          <div className={styles.titleGroup}>
+            <div className={styles.iconBadge}>
+              <GitBranchPlus size={18} />
+            </div>
+            <div>
+              <h2>Add Sub-Task</h2>
+              <p>Break this deliverable into actionable milestones</p>
+            </div>
           </div>
-        </div>
-      ))}
-</div> */}
-
-
-        {/* FOOTER */}
-        <div className={styles.footer}>
-          <button onClick={() => setModal(false)}>Cancel</button>
-          <button onClick={handleSubmit}>
-            {loading ? "Assigning..." : "Done →"}
+          <button
+            type="button"
+            className={styles.closeBtn}
+            onClick={() => !loading && setModal(false)}
+            aria-label="Close modal"
+          >
+            <X size={18} />
           </button>
         </div>
-      </div>
+
+        <div className={styles.formBody}>
+          <div className={styles.field}>
+            <label>
+              Sub-Task Title <span>*</span>
+            </label>
+            <input
+              name="title"
+              placeholder="e.g. Write integration unit specs"
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              required
+            />
+          </div>
+
+          <div className={styles.field}>
+            <label>Parent Task</label>
+            {tasks?._id ? (
+              <div className={styles.lockedParent}>
+                <span>{selectedParent?.title || "Selected Task"}</span>
+              </div>
+            ) : (
+              <AdminSelect
+                searchable
+                value={form.relatedtask}
+                onChange={(val) => setForm({ ...form, relatedtask: val })}
+                placeholder="Select parent task..."
+                options={allTasks.map((t) => ({
+                  label: t.title,
+                  value: t._id,
+                }))}
+              />
+            )}
+          </div>
+
+          <div className={styles.field}>
+            <label>
+              Details &amp; Acceptance Criteria <span>*</span>
+            </label>
+            <textarea
+              rows={4}
+              name="description"
+              placeholder="Outline objective, notes, or verification criteria..."
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              required
+            />
+          </div>
+        </div>
+
+        <div className={styles.footer}>
+          <button
+            type="button"
+            className={styles.cancelBtn}
+            onClick={() => setModal(false)}
+            disabled={loading}
+          >
+            Cancel
+          </button>
+          <button type="submit" className={styles.submitBtn} disabled={loading}>
+            {loading ? "Adding..." : "Add Sub-Task"}
+          </button>
+        </div>
+      </form>
     </div>
   );
 };

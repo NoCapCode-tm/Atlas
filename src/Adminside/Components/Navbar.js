@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import styles from "../CSS/navbar.module.css";
 import {
   Bell,
+  CheckSquare,
   LayoutDashboard,
   Users,
   FolderKanban,
@@ -24,11 +25,8 @@ import {
   X,
 } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
-import axios from "axios";
-import { toast } from "react-toastify";
-import { API_URL } from "../../config";
 import { useAdminData } from "../context/AdminDataContext";
-import { apiClient, notifyError, notifySuccess } from "../utils/apiClient";
+import { apiClient, buildFileUrl, notifyError, notifySuccess } from "../utils/apiClient";
 import { SkeletonBlock } from "./AdminSkeleton";
 
 function Navbar() {
@@ -127,26 +125,38 @@ function Navbar() {
     };
   }, []);
 
-  // Preserved Employee Side punch timer initialization
+  // Preserved Employee Side punch timer initialization + cross-component sync
   useEffect(() => {
-    const status = localStorage.getItem("prism_timer_status");
-    const start = localStorage.getItem("prism_timer_start");
+    const syncFromStorage = () => {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      const status = localStorage.getItem("prism_timer_status");
+      const start = localStorage.getItem("prism_timer_start");
 
-    if (status === "PUNCH_IN" && start) {
-      setTimerStatus("PUNCH_IN");
-      timerRef.current = setInterval(() => {
-        setSeconds(Math.floor((Date.now() - Number(start)) / 1000));
-      }, 1000);
-    } else if (status === "BREAK") {
-      setTimerStatus("BREAK");
-      setSeconds(0);
-    } else {
-      setTimerStatus("PUNCH_OUT");
-      setSeconds(0);
-    }
+      if (status === "PUNCH_IN" && start) {
+        setTimerStatus("PUNCH_IN");
+        setSeconds(Math.max(0, Math.floor((Date.now() - Number(start)) / 1000)));
+        timerRef.current = setInterval(() => {
+          setSeconds(Math.max(0, Math.floor((Date.now() - Number(start)) / 1000)));
+        }, 1000);
+      } else if (status === "BREAK") {
+        setTimerStatus("BREAK");
+        setSeconds(0);
+      } else {
+        setTimerStatus("PUNCH_OUT");
+        setSeconds(0);
+      }
+    };
 
+    syncFromStorage();
+    window.addEventListener("atlas:timer-sync", syncFromStorage);
+    window.addEventListener("storage", syncFromStorage);
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
+      window.removeEventListener("atlas:timer-sync", syncFromStorage);
+      window.removeEventListener("storage", syncFromStorage);
     };
   }, []);
 
@@ -225,68 +235,66 @@ function Navbar() {
     return `${h}:${m}:${s}`;
   };
 
-  // Preserved Employee Side punch controls
+  // Employee Side punch controls without hard page reload
   const punchIn = async () => {
-    if (timerStatus === "PUNCH_IN") return;
-    await axios.post(
-      `${API_URL}employee/start-attendance`,
-      { userId: user._id },
-      { withCredentials: true }
-    );
-    const startTime = Date.now();
-    localStorage.setItem("prism_timer_status", "PUNCH_IN");
-    localStorage.setItem("prism_timer_start", startTime);
-    setTimerStatus("PUNCH_IN");
-    timerRef.current = setInterval(() => {
-      setSeconds(Math.floor((Date.now() - startTime) / 1000));
-    }, 1000);
-    window.location.reload();
+    if (timerStatus === "PUNCH_IN" || !user?._id) return;
+    try {
+      await apiClient.post("employee/start-attendance", { userId: user._id });
+      const startTime = Date.now();
+      localStorage.setItem("prism_timer_status", "PUNCH_IN");
+      localStorage.setItem("prism_timer_start", String(startTime));
+      setShowDropdown(false);
+      window.dispatchEvent(new Event("atlas:timer-sync"));
+      fetchResource("attendance", { force: true, silent: true }).catch(() => {});
+      notifySuccess("Punched in — work timer started");
+    } catch (err) {
+      notifyError(err, "Failed to punch in");
+    }
   };
 
   const takeBreak = async () => {
-    if (timerStatus !== "PUNCH_IN") return;
-    clearInterval(timerRef.current);
-    timerRef.current = null;
-    const startTime = Number(localStorage.getItem("prism_timer_start"));
-    const workedSeconds = Math.floor((Date.now() - startTime) / 1000);
-    await axios.post(
-      `${API_URL}employee/save-time`,
-      { userId: user._id, seconds: workedSeconds },
-      { withCredentials: true }
-    );
-    localStorage.setItem("prism_timer_status", "BREAK");
-    localStorage.removeItem("prism_timer_start");
-    setTimerStatus("BREAK");
-    window.location.reload();
+    if (timerStatus !== "PUNCH_IN" || !user?._id) return;
+    try {
+      const startTime = Number(localStorage.getItem("prism_timer_start"));
+      const workedSeconds = startTime
+        ? Math.max(0, Math.floor((Date.now() - startTime) / 1000))
+        : 0;
+      await apiClient.post("employee/save-time", {
+        userId: user._id,
+        seconds: workedSeconds,
+      });
+      localStorage.setItem("prism_timer_status", "BREAK");
+      localStorage.removeItem("prism_timer_start");
+      setShowDropdown(false);
+      window.dispatchEvent(new Event("atlas:timer-sync"));
+      fetchResource("attendance", { force: true, silent: true }).catch(() => {});
+      notifySuccess("Break started — work time saved");
+    } catch (err) {
+      notifyError(err, "Failed to pause for break");
+    }
   };
 
   const punchOut = async () => {
+    if (!user?._id) return;
     try {
       let workedSeconds = 0;
       const start = localStorage.getItem("prism_timer_start");
       const status = localStorage.getItem("prism_timer_status");
       if (status === "PUNCH_IN" && start) {
-        workedSeconds = Math.floor((Date.now() - Number(start)) / 1000);
+        workedSeconds = Math.max(0, Math.floor((Date.now() - Number(start)) / 1000));
       }
-      await axios.post(
-        `${API_URL}employee/punchout`,
-        {
-          userId: user._id,
-          seconds: workedSeconds || 0,
-        },
-        { withCredentials: true }
-      );
-      clearInterval(timerRef.current);
-      timerRef.current = null;
+      await apiClient.post("employee/punchout", {
+        userId: user._id,
+        seconds: workedSeconds,
+      });
       localStorage.removeItem("prism_timer_status");
       localStorage.removeItem("prism_timer_start");
-      setSeconds(0);
-      setTimerStatus("PUNCH_OUT");
       setShowDropdown(false);
-      toast.success("Punched out successfully");
-      window.location.reload();
+      window.dispatchEvent(new Event("atlas:timer-sync"));
+      fetchResource("attendance", { force: true, silent: true }).catch(() => {});
+      notifySuccess("Punched out successfully");
     } catch (err) {
-      toast.error("Punch out failed");
+      notifyError(err, "Punch out failed");
     }
   };
 
@@ -469,7 +477,7 @@ function Navbar() {
                 <div className={styles.profilepic}>
                   {user?.profilepicture ? (
                     <img
-                      src={user.profilepicture}
+                      src={buildFileUrl(user.profilepicture)}
                       height="100%"
                       width="100%"
                       alt={user?.name || "Profile"}
@@ -921,8 +929,8 @@ function Navbar() {
             <div className={styles.logomenu}>
               <div className={styles.logohumanity}>
                 <svg
-                  width="40"
-                  height="40"
+                  width="36"
+                  height="36"
                   viewBox="0 0 67 57"
                   fill="none"
                   xmlns="http://www.w3.org/2000/svg"
@@ -933,7 +941,16 @@ function Navbar() {
                     strokeWidth="10.1754"
                   />
                 </svg>
+                <span className={styles.drawerBrand}>ATLAS WORKSPACE</span>
               </div>
+              <button
+                type="button"
+                className={styles.drawerCloseBtn}
+                onClick={() => setempmenuopen(false)}
+                aria-label="Close navigation drawer"
+              >
+                <X size={18} />
+              </button>
             </div>
             <div className={styles.menuScroll}>
               <div
@@ -944,7 +961,7 @@ function Navbar() {
                 }
                 onClick={() => navigateAndClose("/employee/dashboard")}
               >
-                <LayoutDashboard />
+                <LayoutDashboard size={18} />
                 Dashboard
               </div>
               <div
@@ -955,8 +972,19 @@ function Navbar() {
                 }
                 onClick={() => navigateAndClose("/employees/tasks")}
               >
-                <Users />
-                My Task
+                <CheckSquare size={18} />
+                My Tasks
+              </div>
+              <div
+                className={
+                  getActive("/employee/projects") || location.pathname.startsWith("/employee/projects/")
+                    ? styles.dashboardmenucolor
+                    : styles.dashboardmenu
+                }
+                onClick={() => navigateAndClose("/employee/projects")}
+              >
+                <FolderKanban size={18} />
+                My Projects
               </div>
               <div
                 className={
@@ -966,7 +994,7 @@ function Navbar() {
                 }
                 onClick={() => navigateAndClose("/employee/reports")}
               >
-                <FolderKanban />
+                <ChartNoAxesColumnIncreasing size={18} />
                 Daily Reports
               </div>
               <div
@@ -977,7 +1005,7 @@ function Navbar() {
                 }
                 onClick={() => navigateAndClose("/employee/Calendar")}
               >
-                <Heart />
+                <Clock size={18} />
                 Calendar
               </div>
               <div
@@ -988,7 +1016,7 @@ function Navbar() {
                 }
                 onClick={() => navigateAndClose("/employee/announcement")}
               >
-                <ChartNoAxesColumnIncreasing />
+                <Bell size={18} />
                 Announcements
               </div>
               <div
@@ -999,8 +1027,8 @@ function Navbar() {
                 }
                 onClick={() => navigateAndClose("/employee/support")}
               >
-                <Wrench />
-                Support / Request
+                <Ticket size={18} />
+                Support / Requests
               </div>
               <div
                 className={
@@ -1010,8 +1038,8 @@ function Navbar() {
                 }
                 onClick={() => navigateAndClose("/employee/profile")}
               >
-                <User />
-                Profile
+                <User size={18} />
+                Profile &amp; Settings
               </div>
             </div>
           </div>
