@@ -290,15 +290,67 @@ function Admindashboard() {
     return Object.values(monthly).slice(-12);
   }, [reports, activegraph]);
 
+  const getLocalKey = (val) => {
+    if (!val) return "";
+    const d = val instanceof Date ? val : new Date(val);
+    if (Number.isNaN(d.getTime())) return "";
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  };
+
   const metricsMap = useMemo(() => {
     const map = {};
-    metrics.forEach((metric) => {
-      if (!metric?.date) return;
-      const key = new Date(metric.date).toISOString().slice(0, 10);
-      map[key] = metric;
+
+    // Fallback aggregation from live reports, completed tasks & attendance
+    reports.forEach((rep) => {
+      const key = getLocalKey(rep?.date || rep?.createdAt);
+      if (!key) return;
+      if (!map[key]) {
+        map[key] = { reportsSubmitted: 0, tasksCompleted: 0, activeUsers: 0, _users: new Set() };
+      }
+      map[key].reportsSubmitted += 1;
+      const uid = String(rep.user?._id || rep.user || rep.userId || "");
+      if (uid) map[key]._users.add(uid);
+      map[key].activeUsers = map[key]._users.size;
     });
+
+    tasks.forEach((t) => {
+      if (t.status !== "Completed") return;
+      const key = getLocalKey(t.completedAt || t.updatedAt);
+      if (!key) return;
+      if (!map[key]) {
+        map[key] = { reportsSubmitted: 0, tasksCompleted: 0, activeUsers: 0, _users: new Set() };
+      }
+      map[key].tasksCompleted += 1;
+    });
+
+    attendance.forEach((a) => {
+      const key = getLocalKey(a?.date || a?.createdAt);
+      if (!key) return;
+      if (!map[key]) {
+        map[key] = { reportsSubmitted: 0, tasksCompleted: 0, activeUsers: 0, _users: new Set() };
+      }
+      const uid = String(a.user?._id || a.user || "");
+      if (uid) map[key]._users.add(uid);
+      map[key].activeUsers = Math.max(map[key].activeUsers, map[key]._users.size);
+    });
+
+    // Prefer explicit backend Metrics docs when present
+    metrics.forEach((metric) => {
+      const key = getLocalKey(metric?.date);
+      if (!key) return;
+      const prev = map[key];
+      map[key] = {
+        reportsSubmitted: Math.max(metric.reportsSubmitted || 0, prev?.reportsSubmitted || 0),
+        tasksCompleted: Math.max(metric.tasksCompleted || 0, prev?.tasksCompleted || 0),
+        activeUsers: Math.max(metric.activeUsers || 0, prev?.activeUsers || 0),
+      };
+    });
+
     return map;
-  }, [metrics]);
+  }, [metrics, reports, tasks, attendance]);
 
   const heatmap = useMemo(() => {
     const cells = [];
@@ -308,31 +360,37 @@ function Admindashboard() {
     start.setDate(start.getDate() - 364);
     start.setDate(start.getDate() - start.getDay());
 
-    const maxReports = Math.max(...metrics.map((m) => m.reportsSubmitted || 0), 1);
-    const maxTasks = Math.max(...metrics.map((m) => m.tasksCompleted || 0), 1);
-    const maxUsers = Math.max(...metrics.map((m) => m.activeUsers || 0), 1);
+    const activeEntries = Object.values(metricsMap);
+    const maxReports = Math.max(...activeEntries.map((m) => m.reportsSubmitted || 0), 1);
+    const maxTasks = Math.max(...activeEntries.map((m) => m.tasksCompleted || 0), 1);
+    const maxUsers = Math.max(...activeEntries.map((m) => m.activeUsers || 0), 1);
 
     const current = new Date(start);
     while (current <= today) {
-      const key = current.toISOString().slice(0, 10);
+      const key = getLocalKey(current);
       const metric = metricsMap[key];
       let level = "veryLow";
       if (metric) {
-        const score =
-          ((metric.reportsSubmitted || 0) / maxReports) * 0.4 +
-          ((metric.tasksCompleted || 0) / maxTasks) * 0.4 +
-          ((metric.activeUsers || 0) / maxUsers) * 0.2;
-        if (score < 0.2) level = "veryLow";
-        else if (score < 0.4) level = "low1";
-        else if (score < 0.6) level = "moderate";
-        else if (score < 0.8) level = "high1";
-        else level = "exceptional";
+        const totalActivity =
+          (metric.reportsSubmitted || 0) +
+          (metric.tasksCompleted || 0) +
+          (metric.activeUsers || 0);
+        if (totalActivity > 0) {
+          const score =
+            ((metric.reportsSubmitted || 0) / maxReports) * 0.4 +
+            ((metric.tasksCompleted || 0) / maxTasks) * 0.4 +
+            ((metric.activeUsers || 0) / maxUsers) * 0.2;
+          if (score < 0.25) level = "low1";
+          else if (score < 0.5) level = "moderate";
+          else if (score < 0.75) level = "high1";
+          else level = "exceptional";
+        }
       }
       cells.push({ date: new Date(current), metric, level });
       current.setDate(current.getDate() + 1);
     }
     return cells;
-  }, [metrics, metricsMap]);
+  }, [metricsMap]);
 
   const donutRadius = 56;
   const donutCircumference = 2 * Math.PI * donutRadius;
