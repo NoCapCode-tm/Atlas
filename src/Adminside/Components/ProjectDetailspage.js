@@ -22,6 +22,7 @@ import { Doughnut } from "react-chartjs-2";
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from "chart.js";
 import Createtaskmodal from "./Createtaskmodal";
 import AdminSelect from "./AdminSelect";
+import PageMeta from "./PageMeta";
 import { useAdminData, useAdminResources } from "../context/AdminDataContext";
 import {
   apiClient,
@@ -446,6 +447,15 @@ export default function ProjectWorkspace() {
 
   return (
     <div className={styles.page}>
+      <PageMeta
+        title={project.projectname ? `${project.projectname} — Project` : "Project Details"}
+        description={
+          project.description ||
+          `Workspace overview, tasks, and squad contributors for ${project.projectname || "project"}.`
+        }
+        path={`/projects/${id}`}
+        noIndex
+      />
       <div className={styles.container}>
         <button
           type="button"

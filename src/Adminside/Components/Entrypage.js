@@ -20,7 +20,7 @@ const AtlasRoleSelect = () => {
   /* ── Mobile layout — single column stacked cards ── */
   if (isMobile) {
     return (
-      <div className={styles.wrapper}>
+      <div className={styles.wrapper} data-atlas-vp="mobile">
         <div className={styles.mobileContainer}>
           <div className={styles.tabBrand}>
             <img
@@ -57,7 +57,7 @@ const AtlasRoleSelect = () => {
   /* ── Tablet layout — 2×2 grid ── */
   if (isTab) {
     return (
-      <div className={styles.wrapper}>
+      <div className={styles.wrapper} data-atlas-vp="tab">
         <div className={styles.tabContainer}>
           <div className={styles.tabBrand}>
             <img
@@ -96,7 +96,7 @@ const AtlasRoleSelect = () => {
 
   /* ── Desktop layout (unchanged) ── */
   return (
-    <div className={styles.wrapper}>
+    <div className={styles.wrapper} data-atlas-vp="desktop">
       <div className={styles.container}>
         <div className={styles.content}>
           <div className={styles.leftSection}>

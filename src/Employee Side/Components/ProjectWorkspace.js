@@ -23,6 +23,7 @@ import { Chart as ChartJS, ArcElement, Tooltip, Legend } from "chart.js";
 import Createtask from "./CreateTask";
 import AdminSelect from "../../Adminside/Components/AdminSelect";
 import { DetailPageSkeleton } from "../../Adminside/Components/AdminSkeleton";
+import PageMeta from "../../Adminside/Components/PageMeta";
 import { useAdminData, useAdminResources } from "../../Adminside/context/AdminDataContext";
 import {
   apiClient,
@@ -285,6 +286,17 @@ export default function ProjectWorkspace() {
 
   return (
     <div className={styles.page}>
+      {project?.projectname && (
+        <PageMeta
+          title={`${project.projectname} — Workspace`}
+          description={
+            project.description ||
+            `Team deliverables, files, and milestones for ${project.projectname}.`
+          }
+          path={`/employee/projects/${id}`}
+          noIndex
+        />
+      )}
       <div className={styles.pageInner}>
         <div className={styles.topNav}>
           <button

@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import AdminSelect from "./AdminSelect";
+import PageMeta from "./PageMeta";
 import { useAdminData, useAdminResources } from "../context/AdminDataContext";
 import {
   apiClient,
@@ -322,6 +323,12 @@ const EmployeeDetails = () => {
 
   return (
     <div className={styles.page}>
+      <PageMeta
+        title={employee?.name ? `${employee.name} — Profile` : "Employee Overview"}
+        description={`Role metrics, assigned deliverables, and attendance summary for ${employee?.name || "team member"}.`}
+        path={`/employees/${id}`}
+        noIndex
+      />
       <div className={styles.container}>
         <div className={styles.topNav}>
           <button
