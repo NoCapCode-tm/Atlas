@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect } from "react";
-import "./App.css";
-import "./Adminside/CSS/adminLayout.css";
+import "./styles/App.css";
+import "./styles/theme.css";
 import {
   BrowserRouter as Router,
   Routes,
@@ -10,101 +10,101 @@ import {
 } from "react-router-dom";
 import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
-import { AdminDataProvider } from "./Adminside/context/AdminDataContext";
-import { SidebarProvider } from "./hrside/Components/SidebarContext";
-import SelectPosition from "./Adminside/Components/Entrypage";
-import PageMeta, { getRouteMeta } from "./Adminside/Components/PageMeta";
+import { AdminDataProvider } from "./context/AdminDataContext";
+import { SidebarProvider } from "./context/SidebarContext";
+import SelectPosition from "./portals/entry/Entrypage";
+import PageMeta, { getRouteMeta } from "./components/routing/PageMeta";
 import RouteBoundary, {
   RouteSkeletonFallback,
-} from "./Adminside/Components/RouteBoundary";
+} from "./components/routing/RouteBoundary";
 
 // Route-level code splitting across Admin, Employee, HR & Manager portals
-const Navbar = lazy(() => import("./Adminside/Components/Navbar"));
-const HRNavbar = lazy(() => import("./hrside/Components/HRNavbar"));
-const NotFoundPage = lazy(() => import("./Adminside/Components/NotFoundPage"));
+const Navbar = lazy(() => import("./components/layout/Navbar"));
+const HRNavbar = lazy(() => import("./portals/hr/components/HRNavbar"));
+const NotFoundPage = lazy(() => import("./components/routing/NotFoundPage"));
 
 // Auth & public login entry points
-const Login = lazy(() => import("./Adminside/Components/Login"));
+const Login = lazy(() => import("./portals/admin/pages/Login"));
 const EmployeeLogin = lazy(() =>
-  import("./Employee Side/Components/EmployeeLogin")
+  import("./portals/employee/pages/EmployeeLogin")
 );
-const ManagerLogin = lazy(() => import("./Managerside/components/ManagerLogin"));
-const HRLogin = lazy(() => import("./hrside/Components/HRLogin"));
+const ManagerLogin = lazy(() => import("./portals/manager/pages/ManagerLogin"));
+const HRLogin = lazy(() => import("./portals/hr/pages/HRLogin"));
 
-// Adminside routes
+// Admin portal routes
 const Admindashboard = lazy(() =>
-  import("./Adminside/Components/Admindashboard")
+  import("./portals/admin/pages/Admindashboard")
 );
-const AdminProfile = lazy(() => import("./Adminside/Components/AdminProfile"));
+const AdminProfile = lazy(() => import("./portals/admin/pages/AdminProfile"));
 const EmployeeDetails = lazy(() =>
-  import("./Adminside/Components/EmployeeDetailspage")
+  import("./portals/admin/pages/EmployeeDetailspage")
 );
-const EmployeePage = lazy(() => import("./Adminside/Components/EmployeePage"));
-const Projects = lazy(() => import("./Adminside/Components/Projects"));
+const EmployeePage = lazy(() => import("./portals/admin/pages/EmployeePage"));
+const Projects = lazy(() => import("./portals/admin/pages/Projects"));
 const ProjectDetailspage = lazy(() =>
-  import("./Adminside/Components/ProjectDetailspage")
+  import("./portals/admin/pages/ProjectDetailspage")
 );
-const Taskpage = lazy(() => import("./Adminside/Components/Taskpage"));
-const Rolepage = lazy(() => import("./Adminside/Components/Rolepage"));
-const Ticketpage = lazy(() => import("./Adminside/Components/Ticketpage"));
+const Taskpage = lazy(() => import("./portals/admin/pages/Taskpage"));
+const Rolepage = lazy(() => import("./portals/admin/pages/Rolepage"));
+const Ticketpage = lazy(() => import("./portals/admin/pages/Ticketpage"));
 const Announcementpage = lazy(() =>
-  import("./Adminside/Components/Announcementpage")
+  import("./portals/admin/pages/Announcementpage")
 );
-const HRhubpage = lazy(() => import("./Adminside/Components/HRhubpage"));
-const Performance = lazy(() => import("./Adminside/Components/Performance"));
+const HRhubpage = lazy(() => import("./portals/admin/pages/HRhubpage"));
+const Performance = lazy(() => import("./portals/admin/pages/Performance"));
 const ProductivityReport = lazy(() =>
-  import("./Adminside/Components/ProductivityReport")
+  import("./portals/admin/pages/ProductivityReport")
 );
-const DailyReport = lazy(() => import("./Adminside/Components/DailyReport"));
+const DailyReport = lazy(() => import("./portals/admin/pages/DailyReport"));
 const PerformanceHeatmap = lazy(() =>
-  import("./Adminside/Components/Performanceheatmap")
+  import("./portals/admin/pages/Performanceheatmap")
 );
 const RedFlagsReport = lazy(() =>
-  import("./Adminside/Components/RedFlagReports")
+  import("./portals/admin/pages/RedFlagReports")
 );
 const ProjectSuccessReports = lazy(() =>
-  import("./Adminside/Components/ProjectSuccessReports")
+  import("./portals/admin/pages/ProjectSuccessReports")
 );
 const SLAComplianceDashboard = lazy(() =>
-  import("./Adminside/Components/SLApage")
+  import("./portals/admin/pages/SLApage")
 );
-const Reports = lazy(() => import("./Adminside/Components/Reports"));
-const Manager = lazy(() => import("./Adminside/Components/Manager"));
-const Activity = lazy(() => import("./Adminside/Components/Activity"));
+const Reports = lazy(() => import("./portals/admin/pages/Reports"));
+const Manager = lazy(() => import("./portals/admin/pages/Manager"));
+const Activity = lazy(() => import("./portals/admin/pages/Activity"));
 
-// Employee Side routes
+// Employee portal routes
 const EmployeeDashboard = lazy(() =>
-  import("./Employee Side/Components/EmployeeDashboard")
+  import("./portals/employee/pages/EmployeeDashboard")
 );
 const EmployeeTaskpage = lazy(() =>
-  import("./Employee Side/Components/EmployeeTaskpage")
+  import("./portals/employee/pages/EmployeeTaskpage")
 );
 const DailyReports = lazy(() =>
-  import("./Employee Side/Components/EmployeeReports")
+  import("./portals/employee/pages/EmployeeReports")
 );
 const Calendarpage = lazy(() =>
-  import("./Employee Side/Components/Calendarpage")
+  import("./portals/employee/pages/Calendarpage")
 );
 const EmployeeAnnouncementpage = lazy(() =>
-  import("./Employee Side/Components/EmployeeAnnouncementpage")
+  import("./portals/employee/pages/EmployeeAnnouncementpage")
 );
 const EmployeeSupport = lazy(() =>
-  import("./Employee Side/Components/EmployeeSupport")
+  import("./portals/employee/pages/EmployeeSupport")
 );
 const EmployeesProjectpage = lazy(() =>
-  import("./Employee Side/Components/EmployeesProjectpage")
+  import("./portals/employee/pages/EmployeesProjectpage")
 );
 const ProjectWorkspace = lazy(() =>
-  import("./Employee Side/Components/ProjectWorkspace")
+  import("./portals/employee/pages/ProjectWorkspace")
 );
 const EmployeeProfile = lazy(() =>
-  import("./Employee Side/Components/EmployeeProfile")
+  import("./portals/employee/pages/EmployeeProfile")
 );
 
 // HR & Manager routes
-const HRDashboard = lazy(() => import("./hrside/Components/HRDashboard"));
+const HRDashboard = lazy(() => import("./portals/hr/pages/HRDashboard"));
 const ManagerDashboard = lazy(() =>
-  import("./Managerside/pages/ManagerDashboard")
+  import("./portals/manager/pages/ManagerDashboard")
 );
 
 const NO_NAVBAR_ROUTES = [
