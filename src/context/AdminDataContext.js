@@ -18,6 +18,7 @@ const ENDPOINT_CONFIG = {
   exports: { url: "admin/exports", key: null, ttl: 20000, defaultValue: [] },
   subtasks: { url: "employee/getsubtask", key: "message", ttl: 45000, defaultValue: [] },
   events: { url: "employee/events", key: "data", ttl: 30000, defaultValue: [] },
+  reviews: { url: "manager/reviews", key: "data", ttl: 45000, defaultValue: [] },
 };
 
 const AdminDataContext = createContext(null);

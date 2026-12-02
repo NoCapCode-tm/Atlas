@@ -22,6 +22,7 @@ import {
   ShieldAlert,
   Clock,
   Ticket,
+  Megaphone,
   X,
 } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -32,6 +33,7 @@ import { SkeletonBlock } from "../ui/AdminSkeleton";
 function Navbar() {
   const [menuopen, setMenuopen] = useState(false);
   const [empmenu, setempmenuopen] = useState(false);
+  const [mgrmenu, setMgrmenuopen] = useState(false);
   const [dropdown, setdropdown] = useState("");
   const navigate = useNavigate();
   const location = useLocation();
@@ -53,6 +55,7 @@ function Navbar() {
   const isEmployee =
     user?.designation?.name === "Employee" ||
     user?.designation?.name === "Intern";
+  const isManager = user?.designation?.name === "Manager";
   const isAdmin = user?.designation?.name === "Administrator";
 
   const getActive = (paths) => {
@@ -72,11 +75,11 @@ function Navbar() {
     };
   }, [fetchResource, navigate]);
 
-  // Lazy-populate Admin notifications once Admin user is verified
+  // Lazy-populate Admin / Manager notifications once user is verified
   useEffect(() => {
-    if (!isAdmin) return;
-    fetchMany(["redflags", "tickets", "tasks"]).catch(() => {});
-  }, [isAdmin, fetchMany]);
+    if (!isAdmin && !isManager) return;
+    fetchMany(["redflags", "tickets", "tasks", "projects"]).catch(() => {});
+  }, [isAdmin, isManager, fetchMany]);
 
   // Expand active sidebar group automatically
   useEffect(() => {
@@ -111,6 +114,7 @@ function Navbar() {
       if (event.key === "Escape") {
         setMenuopen(false);
         setempmenuopen(false);
+        setMgrmenuopen(false);
         setNotifOpen(false);
         setinfo(false);
         setShowDropdown(false);
@@ -161,11 +165,78 @@ function Navbar() {
   }, []);
 
   const notifications = useMemo(() => {
-    if (!isAdmin) return [];
+    if (!isAdmin && !isManager) return [];
     const items = [];
     const flags = Array.isArray(store.redflags) ? store.redflags : [];
     const tickets = Array.isArray(store.tickets) ? store.tickets : [];
     const tasks = Array.isArray(store.tasks) ? store.tasks : [];
+    const projects = Array.isArray(store.projects) ? store.projects : [];
+
+    if (isManager && user?._id) {
+      const managedProjectIds = new Set(
+        projects
+          .filter((p) => String(p.manager) === String(user._id))
+          .map((p) => String(p._id))
+      );
+
+      tasks
+        .filter(
+          (t) =>
+            !t.deleted &&
+            t.status === "In Review" &&
+            (managedProjectIds.size === 0 || managedProjectIds.has(String(t.projectId)))
+        )
+        .slice(0, 4)
+        .forEach((t) => {
+          items.push({
+            id: `rev-${t._id}`,
+            kind: "overdue",
+            title: `Review requested: ${t.title}`,
+            meta: `${t.priority || "Medium"} · Awaiting approval`,
+            route: "/manager/tasks",
+          });
+        });
+
+      projects
+        .filter((p) => String(p.manager) === String(user._id))
+        .forEach((p) => {
+          (p.risks || [])
+            .filter((r) => r.status !== "Resolved")
+            .slice(0, 2)
+            .forEach((r) => {
+              items.push({
+                id: `risk-${p._id}-${r._id}`,
+                kind: "redflag",
+                title: `${p.projectname}: ${r.title}`,
+                meta: `${r.severity || "Medium"} Risk`,
+                route: `/manager/projects/${p._id}`,
+              });
+            });
+        });
+
+      const now = Date.now();
+      tasks
+        .filter(
+          (t) =>
+            !t.deleted &&
+            t.status !== "Completed" &&
+            t.dueAt &&
+            new Date(t.dueAt).getTime() < now &&
+            (managedProjectIds.size === 0 || managedProjectIds.has(String(t.projectId)))
+        )
+        .slice(0, 4)
+        .forEach((t) => {
+          items.push({
+            id: `ov-${t._id}`,
+            kind: "redflag",
+            title: `Overdue: ${t.title}`,
+            meta: `Due ${new Date(t.dueAt).toLocaleDateString()}`,
+            route: "/manager/tasks",
+          });
+        });
+
+      return items.slice(0, 10);
+    }
 
     flags.slice(0, 4).forEach((f) => {
       items.push({
@@ -205,7 +276,7 @@ function Navbar() {
       });
 
     return items.slice(0, 10);
-  }, [isAdmin, store.redflags, store.tickets, store.tasks]);
+  }, [isAdmin, isManager, user?._id, store.redflags, store.tickets, store.tasks, store.projects]);
 
   const handlelogout = async () => {
     try {
@@ -221,6 +292,8 @@ function Navbar() {
   const handlesidebar = () => {
     if (isAdmin) {
       setMenuopen((prev) => !prev);
+    } else if (isManager) {
+      setMgrmenuopen((prev) => !prev);
     } else if (isEmployee) {
       setempmenuopen((prev) => !prev);
     } else if (user) {
@@ -302,11 +375,12 @@ function Navbar() {
     navigate(path);
     setMenuopen(false);
     setempmenuopen(false);
+    setMgrmenuopen(false);
     setNotifOpen(false);
     setinfo(false);
   };
 
-  const isDrawerOpen = menuopen || empmenu;
+  const isDrawerOpen = menuopen || empmenu || mgrmenu;
 
   return (
     <>
@@ -403,18 +477,18 @@ function Navbar() {
               aria-label="Notifications"
             >
               <Bell size={20} />
-              {isAdmin && notifications.length > 0 && (
+              {(isAdmin || isManager) && notifications.length > 0 && (
                 <span className={styles.notifBadge}>
                   {notifications.length > 9 ? "9+" : notifications.length}
                 </span>
               )}
             </button>
 
-            {notifOpen && isAdmin && (
+            {notifOpen && (isAdmin || isManager) && (
               <div className={styles.notifPopover}>
                 <div className={styles.notifHeader}>
                   <div>
-                    <strong>System Alerts</strong>
+                    <strong>{isManager ? "Team & Review Alerts" : "System Alerts"}</strong>
                     <span>{notifications.length} active items</span>
                   </div>
                   <button
@@ -503,7 +577,13 @@ function Navbar() {
                   type="button"
                   className={styles.options}
                   onClick={() =>
-                    navigateAndClose(isEmployee ? "/employee/profile" : "/profile")
+                    navigateAndClose(
+                      isManager
+                        ? "/manager/profile"
+                        : isEmployee
+                        ? "/employee/profile"
+                        : "/profile"
+                    )
                   }
                 >
                   <UserCircle size={18} color="#6d64fa" />
@@ -513,7 +593,13 @@ function Navbar() {
                   type="button"
                   className={styles.options}
                   onClick={() =>
-                    navigateAndClose(isEmployee ? "/employee/profile" : "/setting")
+                    navigateAndClose(
+                      isManager
+                        ? "/manager/profile"
+                        : isEmployee
+                        ? "/employee/profile"
+                        : "/setting"
+                    )
                   }
                 >
                   <Settings size={18} color="#6d64fa" />
@@ -1040,6 +1126,127 @@ function Navbar() {
               >
                 <User size={18} />
                 Profile &amp; Settings
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MANAGER DRAWER */}
+      {mgrmenu && (
+        <div
+          className={styles.sidebarOverlay}
+          onClick={() => setMgrmenuopen(false)}
+        >
+          <div
+            className={styles.mobilemenu}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.logomenu}>
+              <div className={styles.logohumanity}>
+                <svg
+                  width="36"
+                  height="36"
+                  viewBox="0 0 67 57"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M4.24084 51.7974L32.5664 9.06055L62.2408 51.7974C40.0276 37.9745 27.3506 37.7995 4.24084 51.7974Z"
+                    stroke="#DDDDFF"
+                    strokeWidth="10.1754"
+                  />
+                </svg>
+                <span className={styles.drawerBrand}>ATLAS MANAGER</span>
+              </div>
+              <button
+                type="button"
+                className={styles.drawerCloseBtn}
+                onClick={() => setMgrmenuopen(false)}
+                aria-label="Close navigation drawer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className={styles.menuScroll}>
+              <div
+                className={
+                  getActive("/manager/dashboard")
+                    ? styles.dashboardmenucolor
+                    : styles.dashboardmenu
+                }
+                onClick={() => navigateAndClose("/manager/dashboard")}
+              >
+                <LayoutDashboard size={18} />
+                Overview Dashboard
+              </div>
+              <div
+                className={
+                  getActive("/manager/projects") ||
+                  location.pathname.startsWith("/manager/projects/")
+                    ? styles.dashboardmenucolor
+                    : styles.dashboardmenu
+                }
+                onClick={() => navigateAndClose("/manager/projects")}
+              >
+                <FolderKanban size={18} />
+                Managed Projects
+              </div>
+              <div
+                className={
+                  getActive("/manager/tasks")
+                    ? styles.dashboardmenucolor
+                    : styles.dashboardmenu
+                }
+                onClick={() => navigateAndClose("/manager/tasks")}
+              >
+                <CheckSquare size={18} />
+                Tasks &amp; Approvals
+              </div>
+              <div
+                className={
+                  getActive("/manager/team")
+                    ? styles.dashboardmenucolor
+                    : styles.dashboardmenu
+                }
+                onClick={() => navigateAndClose("/manager/team")}
+              >
+                <Users size={18} />
+                Squad &amp; Standups
+              </div>
+              <div
+                className={
+                  getActive("/manager/announcements")
+                    ? styles.dashboardmenucolor
+                    : styles.dashboardmenu
+                }
+                onClick={() => navigateAndClose("/manager/announcements")}
+              >
+                <Megaphone size={18} />
+                Announcements
+              </div>
+              <div
+                className={
+                  getActive("/manager/support")
+                    ? styles.dashboardmenucolor
+                    : styles.dashboardmenu
+                }
+                onClick={() => navigateAndClose("/manager/support")}
+              >
+                <Ticket size={18} />
+                Support &amp; Escalations
+              </div>
+              <div
+                className={
+                  getActive("/manager/profile")
+                    ? styles.dashboardmenucolor
+                    : styles.dashboardmenu
+                }
+                onClick={() => navigateAndClose("/manager/profile")}
+              >
+                <User size={18} />
+                Profile &amp; Preferences
               </div>
             </div>
           </div>

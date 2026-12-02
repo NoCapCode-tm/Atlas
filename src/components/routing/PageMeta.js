@@ -220,7 +220,43 @@ const ROUTE_META_MAP = [
   {
     path: "/manager/dashboard",
     title: "Manager Dashboard",
-    description: "Team delivery overview, project health, and resource workflows.",
+    description: "Team delivery overview, project health, review approvals, and standups.",
+    noIndex: true,
+  },
+  {
+    path: "/manager/projects",
+    title: "Managed Projects",
+    description: "Oversee project timelines, milestones, squads, budgets, and risk mitigation.",
+    noIndex: true,
+  },
+  {
+    path: "/manager/tasks",
+    title: "Team Tasks & Approvals",
+    description: "Assign tasks, approve In Review submissions, and monitor Kanban flow.",
+    noIndex: true,
+  },
+  {
+    path: "/manager/team",
+    title: "Squad & Performance",
+    description: "Monitor team attendance, daily standups, red flags, and performance reviews.",
+    noIndex: true,
+  },
+  {
+    path: "/manager/announcements",
+    title: "Manager Announcements",
+    description: "Publish team updates and acknowledge organization broadcasts.",
+    noIndex: true,
+  },
+  {
+    path: "/manager/support",
+    title: "Manager Support Desk",
+    description: "Manage support tickets, escalations, and cross-team requests.",
+    noIndex: true,
+  },
+  {
+    path: "/manager/profile",
+    title: "Manager Profile & Preferences",
+    description: "Update manager account profile, security, and notifications.",
     noIndex: true,
   },
 ];
@@ -235,6 +271,13 @@ export const getRouteMeta = (pathname = "/") => {
     return {
       title: "Project Details",
       description: "Inspect project milestones, squad contributors, and active deliverables.",
+      noIndex: true,
+    };
+  }
+  if (clean.startsWith("/manager/projects/")) {
+    return {
+      title: "Managed Project Workspace",
+      description: "Track project deliverables, team members, milestones, and active risks.",
       noIndex: true,
     };
   }

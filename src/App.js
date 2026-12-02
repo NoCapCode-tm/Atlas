@@ -103,8 +103,30 @@ const EmployeeProfile = lazy(() =>
 
 // HR & Manager routes
 const HRDashboard = lazy(() => import("./portals/hr/pages/HRDashboard"));
+// Manager portal routes
 const ManagerDashboard = lazy(() =>
   import("./portals/manager/pages/ManagerDashboard")
+);
+const ManagerProjects = lazy(() =>
+  import("./portals/manager/pages/ManagerProjects")
+);
+const ManagerProjectDetails = lazy(() =>
+  import("./portals/manager/pages/ManagerProjectDetails")
+);
+const ManagerTasks = lazy(() =>
+  import("./portals/manager/pages/ManagerTasks")
+);
+const ManagerTeam = lazy(() =>
+  import("./portals/manager/pages/ManagerTeam")
+);
+const ManagerAnnouncements = lazy(() =>
+  import("./portals/manager/pages/ManagerAnnouncements")
+);
+const ManagerSupport = lazy(() =>
+  import("./portals/manager/pages/ManagerSupport")
+);
+const ManagerProfile = lazy(() =>
+  import("./portals/manager/pages/ManagerProfile")
 );
 
 const NO_NAVBAR_ROUTES = [
@@ -149,6 +171,13 @@ const AUTHENTICATED_ROUTE_PATTERNS = [
   "/employee/profile",
   "/hr/dashboard",
   "/manager/dashboard",
+  "/manager/projects",
+  "/manager/projects/:id",
+  "/manager/tasks",
+  "/manager/team",
+  "/manager/announcements",
+  "/manager/support",
+  "/manager/profile",
 ];
 
 function Layout({ children }) {
@@ -252,6 +281,19 @@ function App() {
               {/* manager */}
               <Route path="/managerlogin" element={<ManagerLogin />} />
               <Route path="/manager/dashboard" element={<ManagerDashboard />} />
+              <Route path="/manager/projects" element={<ManagerProjects />} />
+              <Route
+                path="/manager/projects/:id"
+                element={<ManagerProjectDetails />}
+              />
+              <Route path="/manager/tasks" element={<ManagerTasks />} />
+              <Route path="/manager/team" element={<ManagerTeam />} />
+              <Route
+                path="/manager/announcements"
+                element={<ManagerAnnouncements />}
+              />
+              <Route path="/manager/support" element={<ManagerSupport />} />
+              <Route path="/manager/profile" element={<ManagerProfile />} />
 
               {/* hr */}
               <Route path="/hrlogin" element={<HRLogin />} />
