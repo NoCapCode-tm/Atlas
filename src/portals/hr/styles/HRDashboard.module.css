@@ -1,1127 +1,636 @@
-.mainContainer {
-  background: #050505;
+.page {
+  min-height: calc(100vh - 64px);
   width: 100%;
-  padding: 28px 50px;
+  background: radial-gradient(circle at top right, rgba(37, 99, 235, 0.08), transparent 44%),
+    #050505;
+  color: #f8fafc;
+  padding: clamp(18px, 2.2vw, 34px) clamp(14px, 2.5vw, 48px) 44px;
   box-sizing: border-box;
 }
 
-.topcontainer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-  gap: 12px;
-}
-
-.topleft {
+.pageInner {
+  max-width: 1920px;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 18px;
 }
 
-.topleft1 {
-  color: #ddddff;
-  font-family: "Outfit", sans-serif;
-  font-size: 32px;
-  font-weight: 600;
-  line-height: 40px;
-  letter-spacing: -0.32px;
-}
-
-.topleft2 {
-  color: #c3c6d6;
-  font-size: 15px;
-}
-
-.topright {
+.header {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 14px;
 }
 
-.topright1 {
-  padding: 10px 15px;
-  background-color: #0050b8;
-  color: #ddddff;
-  border: 1px solid #6d78ff;
-  font-weight: 400;
-  font-size: 13.3px;
-  border-radius: 8px;
+.eyebrowRow {
   display: flex;
   align-items: center;
   gap: 8px;
-  cursor: pointer;
-}
-
-/* ── New: HR dashboard stat cards ── */
-.cards {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-  width: 100%;
-  max-width: 100%;
-  margin-bottom: 24px;
-}
-
-@media screen and (max-width: 1200px) {
-  .cards {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media screen and (max-width: 768px) {
-  .cards {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media screen and (max-width: 480px) {
-  .cards {
-    grid-template-columns: repeat(1, 1fr);
-  }
-  .mainContainer {
-    padding: 20px 16px;
-  }
-}
-
-.card {
-  background: #0e0f13;
-  border: 1px solid #23262d;
-  border-radius: 14px;
-  padding: 20px;
-  min-height: 90px;
-  transition:
-    transform 0.25s ease,
-    box-shadow 0.25s ease;
-}
-
-.card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.3);
-}
-
-.cardTopRow {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 18px;
-}
-
-.cardIcon {
-  color: #ddddff;
-}
-
-.cardChange {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: #22c55e;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.cardTitle {
-  color: #ffffff;
-  font-size: 13px;
   margin-bottom: 8px;
 }
 
-.cardValue {
-  color: #ffffff;
-  font-size: 24px;
+.roleBadge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
   font-weight: 600;
-  margin-bottom: 6px;
+  background: rgba(99, 102, 241, 0.16);
+  border: 1px solid rgba(129, 140, 248, 0.3);
+  color: #c7d2fe;
 }
 
-.cardSubtitle {
-  color: #ffffff;
-  font-size: 12px;
+.idPill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.06);
+  color: #94a3b8;
 }
 
-@media (max-width: 768px) {
-  .topcontainer {
-    flex-direction: column;
-    align-items: flex-start;
-  }
+.header h1 {
+  margin: 0 0 6px;
+  font-size: clamp(22px, 2.5vw, 30px);
 }
-/* ── Organizational Health + Pulse Sentiment row ── */
-.healthRow {
+
+.header p {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 14px;
+}
+
+.headerActions {
   display: flex;
+  gap: 10px;
   flex-wrap: wrap;
-  gap: 24px;
-  margin-top: 4px;
 }
 
-.healthCard {
-  flex: 2;
+.primaryBtn,
+.secondaryBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 15px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
-.pulseCard {
-  flex: 1;
+.primaryBtn {
+  border: none;
+  background: linear-gradient(135deg, #0050b8, #2563eb);
+  color: #ffffff;
 }
 
-@media screen and (max-width: 900px) {
-  .healthCard,
-  .pulseCard {
-    flex: 1 1 100%;
+.secondaryBtn {
+  background: #10131e;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
   }
 }
 
-.healthCard,
-.pulseCard {
-  background: #0e0f13;
-  border: 1px solid #23262d;
-  border-radius: 14px;
-  padding: 20px;
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
 }
 
-/* Organizational Health */
-.healthCardHeader {
+.kpiCard {
+  background: rgba(16, 18, 25, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 16px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color 0.18s ease, transform 0.18s ease;
+}
+
+.kpiCard:hover {
+  border-color: rgba(109, 120, 255, 0.42);
+  transform: translateY(-2px);
+}
+
+.kpiTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.kpiIcon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(99, 102, 241, 0.14);
+  color: #a5b4fc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kpiPillGood,
+.kpiPillBlue,
+.kpiPillWarn {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.kpiPillGood {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+.kpiPillBlue {
+  background: rgba(59, 130, 246, 0.16);
+  color: #60a5fa;
+}
+
+.kpiPillWarn {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+.kpiTitle {
+  font-size: 12.5px;
+  color: #94a3b8;
+}
+
+.kpiValue {
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.kpiSub {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.healthRow {
+  display: grid;
+  grid-template-columns: 1.35fr 0.9fr;
+  gap: 16px;
+}
+
+.opsRow,
+.pipelineRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.panelCard {
+  background: rgba(16, 18, 25, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 16px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+}
+
+.cardHeader {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  padding-bottom: 24px;
-  border-bottom: 1px solid rgba(160, 160, 160, 0.3);
-  margin-bottom: 24px;
+  gap: 10px;
+  margin-bottom: 16px;
 }
 
-.healthTitle {
-  font-family: "Outfit", sans-serif;
-  font-weight: 600;
-  font-size: 20px;
-  line-height: 28px;
-  color: #e1e2ec;
+.cardHeader h3 {
+  margin: 0 0 3px;
+  font-size: 16px;
 }
 
-.healthSubtitle {
-  font-family: "Outfit", sans-serif;
-  font-weight: 500;
+.cardHeader p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #94a3b8;
+}
+
+.titleWithIcon {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.accentIcon {
+  color: #60a5fa;
+}
+
+.linkBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #93c5fd;
   font-size: 12px;
-  line-height: 16px;
-  letter-spacing: 0.6px;
-  color: #c3c6d6;
-  margin-top: 2px;
-}
-
-.healthIcon {
-  color: #0056d2;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .healthStats {
   display: flex;
-  align-items: flex-end;
-  gap: 32px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: auto 0;
+  padding: 12px 4px;
   flex-wrap: wrap;
 }
 
 .statBlock {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
 
-.statNumberBlue {
-  font-family: "Outfit", sans-serif;
-  font-weight: 700;
-  font-size: 40px;
-  line-height: 40px;
-  letter-spacing: -0.8px;
-  color: #0056d2;
+.statBlock strong {
+  font-size: 34px;
+  line-height: 1.05;
 }
 
-.statPercentSign {
-  font-size: 24px;
-  font-weight: 600;
+.statBlock strong span {
+  font-size: 18px;
 }
 
-.statNumberRed {
-  font-family: "Outfit", sans-serif;
-  font-weight: 600;
-  font-size: 32px;
-  line-height: 32px;
-  letter-spacing: -0.32px;
-  color: #ff5447;
+.statBlock > span {
+  font-size: 12.5px;
+  color: #94a3b8;
 }
 
-.statLabel {
-  font-family: "Outfit", sans-serif;
-  font-weight: 500;
-  font-size: 12px;
-  line-height: 16px;
-  letter-spacing: 0.6px;
-  color: #c3c6d6;
+.statBlue {
+  color: #60a5fa;
+}
+
+.statRed {
+  color: #f87171;
+}
+
+.statAmber {
+  color: #fbbf24;
 }
 
 .statDivider {
   width: 1px;
-  height: 48px;
-  background: rgba(160, 160, 160, 0.3);
-}
-
-.trendBlock {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex: 1;
-  min-width: 120px;
-}
-
-.trendLabel {
-  font-family: "Outfit", sans-serif;
-  font-weight: 500;
-  font-size: 12px;
-  line-height: 16px;
-  letter-spacing: 0.6px;
-  color: #c3c6d6;
-}
-
-.trendBars {
-  display: flex;
-  align-items: flex-end;
-  gap: 4px;
-  height: 32px;
-  opacity: 0.9;
-}
-
-.trendBar {
-  flex: 1;
-  background: #484949;
-  border-radius: 2px 2px 0 0;
-}
-
-.trendBarActive {
-  flex: 1;
-  background: #0056d2;
-  border-radius: 2px 2px 0 0;
-}
-
-/* Pulse Sentiment */
-.pulseHeader {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding-bottom: 8px;
-  border-bottom: 1px solid rgba(160, 160, 160, 0.3);
-  margin-bottom: 16px;
-}
-
-.pulseTitle {
-  font-family: "Outfit", sans-serif;
-  font-weight: 500;
-  font-size: 16px;
-  line-height: 24px;
-  color: #e1e2ec;
-}
-
-.pulseIcon {
-  color: #c3c6d6;
+  height: 44px;
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .pulseRows {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 13px;
 }
 
 .pulseRow {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
-.pulseTopLine {
+.pulseLabels {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  font-size: 12.5px;
+  color: #cbd5e1;
 }
 
-.pulseLabelWrap {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.pulseDotBlue,
-.pulseDotGrey,
-.pulseDotRed {
-  width: 8px;
-  height: 8px;
-  border-radius: 12px;
-  flex-shrink: 0;
-}
-
-.pulseDotBlue {
-  background: #0056d2;
-}
-
-.pulseDotGrey {
-  background: #484949;
-}
-
-.pulseDotRed {
-  background: #ff5447;
-}
-
-.pulseLabel {
-  font-family: "Outfit", sans-serif;
-  font-weight: 500;
-  font-size: 12px;
-  line-height: 16px;
-  letter-spacing: 0.6px;
-  color: #e1e2ec;
-}
-
-.pulsePercent {
-  font-family: "Outfit", sans-serif;
-  font-weight: 500;
-  font-size: 12px;
-  line-height: 16px;
-  letter-spacing: 0.6px;
-  color: #c3c6d6;
-}
-
-.pulseBarTrack {
+.track {
   width: 100%;
-  height: 6px;
-  background: #191b23;
-  border: 1px solid rgba(160, 160, 160, 0.1);
-  border-radius: 12px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
   overflow: hidden;
 }
 
-.pulseBarFillBlue,
-.pulseBarFillGrey,
-.pulseBarFillRed {
+.fill {
   height: 100%;
-  border-radius: 12px;
+  border-radius: 999px;
 }
 
-.pulseBarFillBlue {
-  background: #0056d2;
+.fillBlue {
+  background: linear-gradient(90deg, #2563eb, #60a5fa);
 }
 
-.pulseBarFillGrey {
-  background: #484949;
+.fillSlate {
+  background: #64748b;
 }
 
-.pulseBarFillRed {
-  background: #ff5447;
-}
-/* ── Ops row: Action Center / Leaves & Exits / Doc Verification ── */
-.opsRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 24px;
-  margin-top: 24px;
-}
-
-.actionCard {
-  flex: 1.2;
-}
-
-.leavesCard,
-.docCard {
-  flex: 1;
-}
-
-@media screen and (max-width: 900px) {
-  .actionCard,
-  .leavesCard,
-  .docCard {
-    flex: 1 1 100%;
-  }
-}
-
-.actionCard,
-.leavesCard,
-.docCard {
-  background: #0e0f13;
-  border: 1px solid #23262d;
-  border-radius: 14px;
-  padding: 20px;
-}
-
-/* Action Center */
-.actionHeader {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-}
-
-.actionHeaderLeft {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.actionHeaderIcon {
-  color: #ff5447;
-}
-
-.actionHeaderTitle {
-  font-family: "Outfit", sans-serif;
-  font-weight: 600;
-  font-size: 16px;
-  color: #e1e2ec;
-}
-
-.viewAllLink {
-  font-family: "Outfit", sans-serif;
-  font-weight: 500;
-  font-size: 12px;
-  color: #6d78ff;
-  cursor: pointer;
+.fillRed {
+  background: #ef4444;
 }
 
 .actionList {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .actionItem {
   display: flex;
   gap: 10px;
-  padding: 14px 16px;
-  border-radius: 10px;
-  background: #191b23;
-  border: 1px solid transparent;
+  padding: 11px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  cursor: pointer;
 }
 
-.actionItemRed {
-  border-color: #ff5447;
-  background: #191b23;
+.actionRed {
+  background: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.25);
+  color: #f87171;
 }
 
-.actionItemOrange {
-  border-color: #ffb020;
-  background: #191b23;
+.actionAmber {
+  background: rgba(245, 158, 11, 0.08);
+  border-color: rgba(245, 158, 11, 0.25);
+  color: #fbbf24;
 }
 
-.actionItemBlue {
-  border-color: #0056d2;
-  background: #191b23;
+.actionBlue {
+  background: rgba(59, 130, 246, 0.08);
+  border-color: rgba(59, 130, 246, 0.25);
+  color: #60a5fa;
 }
 
-.actionItemIconRed {
-  color: #ff5447;
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
-.actionItemIconOrange {
-  color: #ffb020;
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
-.actionItemIconBlue {
-  color: #0056d2;
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
-.actionItemBody {
+.actionItem > div {
   flex: 1;
 }
 
-.actionItemTopRow {
+.actionTop {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  margin-bottom: 3px;
 }
 
-.actionItemTitle {
-  font-family: "Outfit", sans-serif;
-  font-weight: 600;
+.actionTop strong {
+  color: #f8fafc;
   font-size: 13px;
-  color: #e1e2ec;
 }
 
-.actionBadge {
-  font-family: "Outfit", sans-serif;
-  font-weight: 500;
-  font-size: 12px;
-  flex-shrink: 0;
-  cursor: pointer;
-}
-
-.actionBadgeRed {
-  color: #6d78ff;
-  background: transparent;
-}
-
-.actionBadgeOrange {
-  color: #ffb020;
-  background: transparent;
-}
-
-.actionBadgeBlue {
-  color: #6d9bff;
-  background: transparent;
-}
-
-.actionItemText {
-  font-family: "Outfit", sans-serif;
-  font-weight: 400;
-  font-size: 12px;
-  line-height: 1.4;
-  color: #94a3b8;
-  margin-top: 4px;
-}
-
-/* Leaves & Exits */
-.leavesHeader {
-  font-family: "Outfit", sans-serif;
-  font-weight: 600;
-  font-size: 16px;
-  color: #e1e2ec;
-  padding-bottom: 12px;
-  border-bottom: 1px solid rgba(160, 160, 160, 0.3);
-  margin-bottom: 16px;
-}
-
-.leavesBlock {
-  text-align: center;
-  padding: 12px 0;
-}
-
-.leavesNumber {
-  font-family: "Outfit", sans-serif;
-  font-weight: 700;
-  font-size: 36px;
-  color: #ffffff;
-}
-
-.exitsNumber {
-  font-family: "Outfit", sans-serif;
-  font-weight: 700;
-  font-size: 28px;
-  color: #ff5447;
-}
-
-.leavesLabel {
-  font-family: "Outfit", sans-serif;
-  font-weight: 500;
+.actionTop span {
   font-size: 11px;
-  letter-spacing: 0.6px;
-  color: #94a3b8;
-  margin-top: 4px;
-}
-
-.leavesDivider {
-  height: 1px;
-  background: rgba(160, 160, 160, 0.3);
-  margin: 4px 0;
-}
-
-.processExitsBtn {
-  width: 100%;
-  margin-top: 16px;
-  padding: 10px;
-  background: transparent;
-  color: #6d9bff;
-  border: 1px solid #0056d2;
-  border-radius: 8px;
-  font-family: "Outfit", sans-serif;
-  font-weight: 500;
-  font-size: 13px;
-  cursor: pointer;
-  transition: background 0.2s ease;
-}
-
-.processExitsBtn:hover {
-  background: rgba(0, 86, 210, 0.1);
-}
-
-/* Doc Verification */
-.docHeader {
-  font-family: "Outfit", sans-serif;
   font-weight: 600;
-  font-size: 16px;
-  color: #e1e2ec;
-  padding-bottom: 12px;
-  border-bottom: 1px solid rgba(160, 160, 160, 0.3);
-  margin-bottom: 16px;
+}
+
+.actionItem p {
+  margin: 0;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.splitMetrics {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: auto 0;
+  padding: 12px 0;
+  text-align: center;
+}
+
+.splitMetrics strong {
+  display: block;
+  font-size: 32px;
+  line-height: 1.1;
+}
+
+.splitMetrics span {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+}
+
+.bigBlue {
+  color: #60a5fa;
+}
+
+.bigRed {
+  color: #f87171;
+}
+
+.hDivider {
+  width: 60%;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .docList {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  margin-bottom: 16px;
 }
 
 .docRow {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 12px 14px;
-  background: rgba(160, 160, 160, 0.05);
-  border: 1px solid transparent;
-  border-radius: 8px;
-}
-
-.docRowAlert {
-  border-color: #ff5447;
-  background: rgba(255, 84, 71, 0.06);
-}
-
-.docLabel {
-  font-family: "Outfit", sans-serif;
-  font-weight: 500;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(148, 163, 184, 0.14);
   font-size: 13px;
-  color: #e1e2ec;
+  color: #cbd5e1;
 }
 
-.docValue {
-  font-family: "Outfit", sans-serif;
-  font-weight: 600;
-  font-size: 13px;
-  color: #e1e2ec;
+.goodText {
+  color: #34d399;
 }
 
-.docValueGreen {
-  font-family: "Outfit", sans-serif;
-  font-weight: 600;
-  font-size: 13px;
-  color: #22c55e;
+.warnText {
+  color: #fbbf24;
 }
 
-.docValueRed {
-  font-family: "Outfit", sans-serif;
-  font-weight: 600;
-  font-size: 13px;
-  color: #ff5447;
+.dangerText {
+  color: #f87171;
 }
 
-.reviewQueueBtn {
+.blueText {
+  color: #60a5fa;
+}
+
+.cardCtaBtn {
+  margin-top: auto;
   width: 100%;
-  margin-top: 16px;
-  padding: 10px;
-  background: transparent;
-  color: #e1e2ec;
-  border: 1px solid #23262d;
-  border-radius: 8px;
-  font-family: "Outfit", sans-serif;
-  font-weight: 500;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(37, 99, 235, 0.16);
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  color: #93c5fd;
   font-size: 13px;
-  cursor: pointer;
-  transition: background 0.2s ease;
-}
-
-.reviewQueueBtn:hover {
-  background: rgba(160, 160, 160, 0.08);
-}
-/* ── Pipeline row: Onboarding / Payroll Cycle / Ticket Overview ── */
-.pipelineRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 24px;
-  margin-top: 24px;
-}
-
-.pipelineCard {
-  flex: 1.6;
-}
-
-.payrollCard,
-.ticketCard {
-  flex: 1;
-}
-
-@media screen and (max-width: 900px) {
-  .pipelineCard,
-  .payrollCard,
-  .ticketCard {
-    flex: 1 1 100%;
-  }
-}
-
-.pipelineCard,
-.payrollCard,
-.ticketCard {
-  background: #0e0f13;
-  border: 1px solid #23262d;
-  border-radius: 14px;
-  padding: 20px;
-}
-
-/* Onboarding Pipeline */
-.pipelineHeader {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid rgba(160, 160, 160, 0.3);
-  margin-bottom: 20px;
-}
-
-.pipelineTitle {
-  font-family: "Outfit", sans-serif;
   font-weight: 600;
-  font-size: 18px;
-  color: #e1e2ec;
+  cursor: pointer;
 }
 
-.pipelineLegend {
-  display: flex;
-  gap: 14px;
-  flex-wrap: wrap;
+.cardCtaBtn:hover {
+  background: rgba(37, 99, 235, 0.25);
+  color: #ffffff;
 }
 
-.legendItem {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-family: "Outfit", sans-serif;
-  font-weight: 500;
-  font-size: 12px;
-  color: #c3c6d6;
-}
-
-.legendDotGrey,
-.legendDotBlue {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-.legendDotGrey {
-  background: #484949;
-}
-
-.legendDotBlue {
-  background: #0056d2;
-}
-
-.legendDotOutline {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  border: 1.5px solid #c3c6d6;
+.mutedText {
+  font-size: 13px;
+  color: #64748b;
 }
 
 .pipelineList {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 12px;
 }
 
-.pipelineDept {
-  font-family: "Outfit", sans-serif;
-  font-weight: 500;
-  font-size: 13px;
-  color: #e1e2ec;
-  margin-bottom: 8px;
+.pipelineItem {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.pipelineBarTrack {
-  width: 100%;
-  height: 8px;
-  background: #23262d;
-  border-radius: 12px;
-  overflow: hidden;
+.pipelineTop {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: #cbd5e1;
 }
 
-.pipelineBarFill {
-  height: 100%;
-  background: #0056d2;
-  border-radius: 12px;
-}
-
-/* Payroll Cycle */
-.payrollCard {
+.payrollCenter {
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
+  gap: 6px;
+  margin-bottom: 16px;
 }
 
-.payrollHeader {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  width: 100%;
-  padding-bottom: 12px;
-  border-bottom: 1px solid rgba(160, 160, 160, 0.3);
-  margin-bottom: 20px;
-}
-
-.payrollTitle {
-  font-family: "Outfit", sans-serif;
-  font-weight: 600;
-  font-size: 16px;
-  color: #e1e2ec;
-}
-
-.payrollIcon {
-  color: #c3c6d6;
-}
-
-.payrollRingWrap {
+.ringWrap {
   position: relative;
-  width: 120px;
-  height: 120px;
+  width: 112px;
+  height: 112px;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 16px;
 }
 
-.payrollPercentLabel {
+.ringLabel {
   position: absolute;
-  font-family: "Outfit", sans-serif;
+  font-size: 20px;
   font-weight: 700;
-  font-size: 28px;
-  color: #ffffff;
+  color: #f8fafc;
 }
 
-.payrollProcessed {
-  font-family: "Outfit", sans-serif;
-  font-weight: 500;
-  font-size: 13px;
-  color: #e1e2ec;
-  margin-bottom: 8px;
+.payrollTitle {
+  font-size: 14.5px;
+  color: #f8fafc;
 }
 
-.payrollMeta {
-  font-family: "Outfit", sans-serif;
-  font-weight: 400;
-  font-size: 12px;
-  color: #94a3b8;
-}
-
-.viewBatchBtn {
-  width: 100%;
-  margin-top: 16px;
-  padding: 10px;
-  background: transparent;
-  color: #e1e2ec;
-  border: 1px solid #23262d;
-  border-radius: 8px;
-  font-family: "Outfit", sans-serif;
-  font-weight: 500;
-  font-size: 13px;
-  cursor: pointer;
-  transition: background 0.2s ease;
-}
-
-.viewBatchBtn:hover {
-  background: rgba(160, 160, 160, 0.08);
-}
-
-/* Ticket Overview */
-.ticketHeader {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding-bottom: 12px;
-  border-bottom: 1px solid rgba(160, 160, 160, 0.3);
-  margin-bottom: 16px;
-}
-
-.ticketTitle {
-  font-family: "Outfit", sans-serif;
-  font-weight: 600;
-  font-size: 16px;
-  color: #e1e2ec;
-}
-
-.ticketHeaderIcon {
-  color: #c3c6d6;
-}
-
-.ticketList {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.ticketRow {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 14px;
-  background: #15171d;
-  border-left: 3px solid transparent;
-  border-radius: 8px;
-}
-
-.ticketRowBlue {
-  border-left-color: #0056d2;
-  background: rgba(0, 86, 210, 0.06);
-}
-
-.ticketRowRed {
-  border-left-color: #ff5447;
-  background: rgba(255, 84, 71, 0.06);
-}
-
-.ticketLabelWrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.ticketIconGrey {
-  color: #94a3b8;
-}
-
-.ticketIconBlue {
-  color: #0056d2;
-}
-
-.ticketIconRed {
-  color: #ffb020;
-}
-
-.ticketLabel {
-  font-family: "Outfit", sans-serif;
-  font-weight: 500;
-  font-size: 13px;
-  color: #e1e2ec;
-}
-
-.ticketValue {
-  font-family: "Outfit", sans-serif;
-  font-weight: 600;
-  font-size: 13px;
-  color: #e1e2ec;
-}
-
-.ticketValueBlue {
-  font-family: "Outfit", sans-serif;
-  font-weight: 600;
-  font-size: 13px;
-  color: #6d9bff;
-}
-
-.ticketValueRed {
-  font-family: "Outfit", sans-serif;
-  font-weight: 600;
-  font-size: 13px;
-  color: #ff5447;
-}
-/* ── Performance Risk Monitor ── */
-.riskCard {
-  background: #0e0f13;
-  border: 1px solid #23262d;
-  border-radius: 14px;
-  padding: 20px;
-  margin-top: 24px;
-}
-
-.riskHeader {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding-bottom: 12px;
-  border-bottom: 1px solid rgba(160, 160, 160, 0.3);
-  margin-bottom: 20px;
-}
-
-.riskHeaderLeft {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.riskHeaderIcon {
-  color: #e1e2ec;
-}
-
-.riskTitle {
-  font-family: "Outfit", sans-serif;
-  font-weight: 600;
-  font-size: 16px;
-  color: #e1e2ec;
-}
-
-.riskPeriod {
-  font-family: "Outfit", sans-serif;
-  font-weight: 500;
-  font-size: 12px;
+.payrollSub {
+  font-size: 12.5px;
   color: #94a3b8;
 }
 
 .riskGrid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
 }
 
-@media screen and (max-width: 900px) {
+.riskTile {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 13px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.riskLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #f87171;
+}
+
+.riskWarn {
+  color: #fbbf24;
+}
+
+.riskGood {
+  color: #34d399;
+}
+
+.riskNumRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.riskNumRow strong {
+  font-size: 26px;
+}
+
+.riskNumRow small {
+  font-size: 12.5px;
+  color: #94a3b8;
+}
+
+.riskTile p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #94a3b8;
+}
+
+@media (max-width: 1150px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .healthRow,
+  .opsRow,
+  .pipelineRow,
   .riskGrid {
     grid-template-columns: 1fr;
   }
 }
 
-.riskTile {
-  background: #191b23;
-  border: 1px solid rgba(160, 160, 160, 0.1);
-  border-radius: 4px;
-  padding: 16px;
+@media (max-width: 600px) {
+  .page {
+    padding: 16px 14px 32px;
+  }
+  .kpiGrid {
+    grid-template-columns: 1fr;
+  }
+  .statDivider {
+    display: none;
+  }
 }
 
-.riskTileLabel {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-family: "Outfit", sans-serif;
-  font-weight: 700;
-  font-size: 11px;
-  letter-spacing: 0.6px;
-  color: #ff5447;
-  margin-bottom: 14px;
-}
-
-.riskTileLabelGreen {
-  color: #22c55e;
-}
-
-.riskTileRow {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-}
-
-.riskTileValue {
-  font-family: "Outfit", sans-serif;
-  font-weight: 700;
-  font-size: 28px;
-  color: #ffffff;
-}
-
-.riskTileUnit {
-  font-family: "Outfit", sans-serif;
-  font-weight: 400;
-  font-size: 12px;
-  color: #94a3b8;
-}
-
-.riskTileDivider {
-  height: 1px;
-  background: rgba(160, 160, 160, 0.15);
-  margin: 12px 0;
-}
-
-.riskTileNote {
-  font-family: "Outfit", sans-serif;
-  font-weight: 400;
-  font-size: 11.5px;
-  color: #94a3b8;
-}
-.actionIconBadgeRed {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  background: rgba(255, 84, 71, 0.14);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+@media (min-width: 1920px) {
+  .pageInner {
+    max-width: 2240px;
+  }
 }

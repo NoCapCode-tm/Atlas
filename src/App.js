@@ -101,8 +101,18 @@ const EmployeeProfile = lazy(() =>
   import("./portals/employee/pages/EmployeeProfile")
 );
 
-// HR & Manager routes
+// HR portal routes
 const HRDashboard = lazy(() => import("./portals/hr/pages/HRDashboard"));
+const HRPeople = lazy(() => import("./portals/hr/pages/HRPeople"));
+const HRHiring = lazy(() => import("./portals/hr/pages/HRHiring"));
+const HROnboardingPayroll = lazy(() =>
+  import("./portals/hr/pages/HROnboardingPayroll")
+);
+const HRAnnouncements = lazy(() =>
+  import("./portals/hr/pages/HRAnnouncements")
+);
+const HRSupport = lazy(() => import("./portals/hr/pages/HRSupport"));
+const HRProfile = lazy(() => import("./portals/hr/pages/HRProfile"));
 // Manager portal routes
 const ManagerDashboard = lazy(() =>
   import("./portals/manager/pages/ManagerDashboard")
@@ -170,6 +180,15 @@ const AUTHENTICATED_ROUTE_PATTERNS = [
   "/employee/projects/:id",
   "/employee/profile",
   "/hr/dashboard",
+  "/hr/people",
+  "/hr/employees",
+  "/hr/hiring",
+  "/hr/onboarding",
+  "/hr/payroll",
+  "/hr/announcements",
+  "/hr/support",
+  "/hr/profile",
+  "/hr/settings",
   "/manager/dashboard",
   "/manager/projects",
   "/manager/projects/:id",
@@ -298,6 +317,15 @@ function App() {
               {/* hr */}
               <Route path="/hrlogin" element={<HRLogin />} />
               <Route path="/hr/dashboard" element={<HRDashboard />} />
+              <Route path="/hr/people" element={<HRPeople />} />
+              <Route path="/hr/employees" element={<HRPeople />} />
+              <Route path="/hr/hiring" element={<HRHiring />} />
+              <Route path="/hr/onboarding" element={<HROnboardingPayroll />} />
+              <Route path="/hr/payroll" element={<HROnboardingPayroll />} />
+              <Route path="/hr/announcements" element={<HRAnnouncements />} />
+              <Route path="/hr/support" element={<HRSupport />} />
+              <Route path="/hr/profile" element={<HRProfile />} />
+              <Route path="/hr/settings" element={<HRProfile />} />
 
               {/* 404 fallback */}
               <Route path="*" element={<NotFoundPage />} />

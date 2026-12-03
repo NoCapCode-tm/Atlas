@@ -213,8 +213,44 @@ const ROUTE_META_MAP = [
   },
   {
     path: "/hr/dashboard",
-    title: "HR Dashboard",
-    description: "Human Resource operations dashboard inside Aτλας Workspace.",
+    title: "HR Command Dashboard",
+    description: "Workforce metrics, onboarding health, payroll status, and HR escalations.",
+    noIndex: true,
+  },
+  {
+    path: "/hr/people",
+    title: "Workforce, Attendance & HR Reviews",
+    description: "Manage active staff, attendance logs, red flags, and HR performance evaluations.",
+    noIndex: true,
+  },
+  {
+    path: "/hr/hiring",
+    title: "Hiring & Job Openings",
+    description: "Manage open requisitions, hiring departments, and applicant pipelines.",
+    noIndex: true,
+  },
+  {
+    path: "/hr/onboarding",
+    title: "Onboarding, Compliance & Payroll",
+    description: "Verify employee documents, complete onboarding, run payroll batches, and offboard.",
+    noIndex: true,
+  },
+  {
+    path: "/hr/announcements",
+    title: "HR Broadcasts & Announcements",
+    description: "Publish policy broadcasts and acknowledge organization-wide updates.",
+    noIndex: true,
+  },
+  {
+    path: "/hr/support",
+    title: "HR Support & Grievances",
+    description: "Respond to employee grievances, compliance requests, and payroll tickets.",
+    noIndex: true,
+  },
+  {
+    path: "/hr/profile",
+    title: "HR Profile & Settings",
+    description: "Manage your HR account profile, preferences, and security credentials.",
     noIndex: true,
   },
   {
